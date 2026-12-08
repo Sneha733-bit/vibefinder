@@ -85,7 +85,7 @@ def test_frontend_routes_and_assets_served() -> None:
             "/static/assets/family-dining.jpg",
             "/static/assets/friends-cafe.jpg",
             "/static/assets/rooftop-lounge.jpg",
-            "/static/assets/VibeFinder%20Restaurant%20Discovery%20Logo.png",
+            "/static/assets/vibefinder-logo.svg",
         ):
             res_asset = client.get(asset_path)
             assert res_asset.status_code == 200, f"Asset missing: {asset_path}"

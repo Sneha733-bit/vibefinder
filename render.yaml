@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: vibefinder
+    runtime: python
+    plan: starter
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    disk:
+      name: vibefinder-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 2
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: DATASET_ID
+        value: ManikaSaini/zomato-restaurant-recommendation
+      - key: DATASET_SPLIT
+        value: train
+      - key: CHROMA_DB_DIR
+        value: data/vector_store/chroma_db
+      - key: CHROMA_COLLECTION_NAME
+        value: vibefinder_restaurants

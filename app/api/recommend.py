@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
-from app.models.recommendation import RecommendationResponse
+from app.models.recommendation import VALID_OCCASIONS, RecommendationResponse
 from app.services.guardrails import GuardedRecommendationService
 from app.services.retrieval_service import (
     CollectionNotFoundError,
@@ -39,6 +39,20 @@ class FiltersResponse(BaseModel):
     cuisines: List[str] = Field(default_factory=list)
     min_cost: Optional[int] = None
     max_cost: Optional[int] = None
+
+
+class ChatRequest(BaseModel):
+    """Request payload for POST /api/chat."""
+
+    message: str = Field(..., min_length=1, max_length=500)
+
+
+class ChatResponse(BaseModel):
+    """Conversational response grounded in VibeFinder recommendations or help docs."""
+
+    reply: str
+    status: str = "ok"
+    recommendations: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 def load_dataset_filters(db_path: Path) -> FiltersResponse:
@@ -236,3 +250,124 @@ async def recommend_restaurants(
     )
     db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
     return enrich_locations_from_sqlite(resp, db_path)
+
+
+_HELP_KEYWORDS = (
+    "how to use",
+    "how do i use",
+    "help me use",
+    "what can you do",
+    "how does vibefinder work",
+    "what filters",
+    "what occasions",
+)
+
+
+def _detect_occasion_from_message(message: str) -> Optional[str]:
+    low = message.lower()
+    for occ in VALID_OCCASIONS:
+        if occ.lower() in low:
+            return occ
+    if "romantic" in low or "date" in low:
+        return "Date night"
+    if "family" in low:
+        return "Family outing"
+    if "friends" in low or "meetup" in low:
+        return "Friends' meetup"
+    if "vacation" in low or "trip" in low:
+        return "Vacation / Trip"
+    if "business" in low:
+        return "Business meeting"
+    return None
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat_with_vibefinder(
+    payload: ChatRequest,
+    request: Request,
+) -> ChatResponse:
+    """Answer restaurant, occasion, review, or usage questions by reusing existing services."""
+    msg = payload.message.strip()
+    low = msg.lower()
+
+    if low in ("help", "hi", "hello", "hey") or any(k in low for k in _HELP_KEYWORDS):
+        return ChatResponse(
+            status="help",
+            reply=(
+                "I can help you discover restaurants by vibe, cuisine, occasion, budget, or location! "
+                "Just ask something like 'quiet North Indian dinner in Banashankari under 800' or "
+                "'best spot for a birthday celebration'. You can also use the Occasion Explorer, "
+                "Mood cards, and Filter bar on the page."
+            ),
+        )
+
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    retriever = _get_retriever(request, settings)
+    guarded_service = _get_guarded_service(request, settings)
+    occasion = _detect_occasion_from_message(msg)
+
+    try:
+        retrieval_response = retriever.retrieve(
+            query=msg,
+            occasion=occasion,
+            top_k=3,
+            overfetch_k=50,
+            min_similarity=settings.SIMILARITY_THRESHOLD,
+        )
+    except CollectionNotFoundError:
+        return ChatResponse(
+            status="error",
+            reply="The restaurant search index is temporarily unavailable. Please try again shortly.",
+        )
+
+    rec_resp = guarded_service.recommend(
+        user_query=msg,
+        occasion=occasion,
+        retrieval_response=retrieval_response,
+    )
+    db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
+    rec_resp = enrich_locations_from_sqlite(rec_resp, db_path)
+
+    if not rec_resp.recommendations:
+        alts = rec_resp.vibe_rescue.alternatives if rec_resp.vibe_rescue else []
+        if alts:
+            lines = [
+                f"I couldn't find a strong match, but here are {len(alts)} closest option(s) from dataset reviews:"
+            ]
+            for a in alts[:3]:
+                r_txt = f"{a.rating}★" if a.rating is not None else "Not rated"
+                lines.append(f"• {a.restaurant_name} ({a.location or 'Area N/A'}, {r_txt}) — {a.mismatch_explanation}")
+            return ChatResponse(status="vibe_rescue", reply="\n".join(lines))
+
+        reason = rec_resp.insufficient_evidence_reason or "I couldn't find enough restaurant review evidence for that."
+        return ChatResponse(
+            status="insufficient_evidence",
+            reply=f"{reason} Try asking about a cuisine, occasion (like Birthday or Date night), or area.",
+        )
+
+    lines = ["Here are the top evidence-grounded matches I found:"]
+    compact_recs: List[Dict[str, Any]] = []
+    for rec in rec_resp.recommendations[:3]:
+        rating_txt = f"{rec.rating}★" if rec.rating is not None else "Not rated"
+        cost_txt = f"₹{rec.cost} for two" if rec.cost is not None else "Cost N/A"
+        loc_txt = rec.address or rec.location or "Location N/A"
+        lines.append(f"• {rec.restaurant_name} ({rating_txt}, {cost_txt}) — {loc_txt}. {rec.match_reason}")
+        compact_recs.append(
+            {
+                "restaurant_id": rec.restaurant_id,
+                "restaurant_name": rec.restaurant_name,
+                "rating": rec.rating,
+                "cost": rec.cost,
+                "location": rec.location,
+                "address": rec.address,
+            }
+        )
+
+    if rec_resp.status == "fallback":
+        lines.append("(Generated using deterministic dataset evidence while AI summary was unavailable.)")
+
+    return ChatResponse(
+        status=rec_resp.status,
+        reply="\n".join(lines),
+        recommendations=compact_recs,
+    )

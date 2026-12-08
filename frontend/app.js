@@ -6,19 +6,8 @@ const state = {
   lastRecommendations: [],
   lastData: null,
   userCoords: null,
+  availableCuisines: [],
 };
-
-function haversineDistanceKm(lat1, lon1, lat2, lon2) {
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const R = 6371.0;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
 
 function formatLocationDisplay(item) {
   if (item.address && String(item.address).trim()) {
@@ -28,25 +17,6 @@ function formatLocationDisplay(item) {
     return `Locality: ${String(item.location).trim()}`;
   }
   return "Location unavailable";
-}
-
-function formatDistanceDisplay(item, userCoords) {
-  if (
-    userCoords &&
-    item.latitude !== null &&
-    item.latitude !== undefined &&
-    item.longitude !== null &&
-    item.longitude !== undefined
-  ) {
-    const km = haversineDistanceKm(
-      userCoords.lat,
-      userCoords.lng,
-      Number(item.latitude),
-      Number(item.longitude)
-    );
-    return `Approximate distance: ${km.toFixed(1)} km`;
-  }
-  return "Distance unavailable";
 }
 
 function buildGoogleMapsUrl(item) {
@@ -126,6 +96,17 @@ const el =
   modalCloseBtn: document.getElementById("modalCloseBtn"),
         useMyLocationBtn: document.getElementById("useMyLocationBtn"),
         geoStatus: document.getElementById("geoStatus"),
+        chatbotToggleBtn: document.getElementById("chatbotToggleBtn"),
+        chatbotPanel: document.getElementById("chatbotPanel"),
+        chatbotCloseBtn: document.getElementById("chatbotCloseBtn"),
+        chatbotBackBtn: document.getElementById("chatbotBackBtn"),
+        chatbotResetBtn: document.getElementById("chatbotResetBtn"),
+        chatbotMessages: document.getElementById("chatbotMessages"),
+        chatbotMainOptions: document.getElementById("chatbotMainOptions"),
+        chatbotQuickReplies: document.getElementById("chatbotQuickReplies"),
+        chatbotForm: document.getElementById("chatbotForm"),
+        chatbotInput: document.getElementById("chatbotInput"),
+        chatbotSendBtn: document.getElementById("chatbotSendBtn"),
       }
     : {};
 
@@ -194,6 +175,7 @@ async function loadFilters() {
         .join("");
     }
     if (Array.isArray(data.cuisines)) {
+      state.availableCuisines = data.cuisines;
       const options = data.cuisines
         .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
         .join("");
@@ -230,25 +212,65 @@ function isValidImageUrl(url) {
   }
 }
 
-function buildNeutralPlaceholderMarkup(restaurantName) {
+function pickFallbackImage(rec) {
+  const cuisine = (rec.cuisine || "").toLowerCase();
+  if (
+    cuisine.includes("cafe") ||
+    cuisine.includes("bakery") ||
+    cuisine.includes("dessert") ||
+    cuisine.includes("tea") ||
+    cuisine.includes("coffee") ||
+    cuisine.includes("ice cream")
+  ) {
+    return { src: "/static/assets/friends-cafe.jpg", label: "Cafe & Bakery Vibe" };
+  }
+  if (
+    cuisine.includes("italian") ||
+    cuisine.includes("continental") ||
+    cuisine.includes("european") ||
+    cuisine.includes("mediterranean") ||
+    cuisine.includes("french")
+  ) {
+    return { src: "/static/assets/romantic-dinner.jpg", label: "Continental & Fine Dining" };
+  }
+  if (
+    cuisine.includes("bar") ||
+    cuisine.includes("pub") ||
+    cuisine.includes("finger food") ||
+    cuisine.includes("beverages")
+  ) {
+    return { src: "/static/assets/rooftop-lounge.jpg", label: "Lounge & Evening Vibe" };
+  }
+  if (
+    cuisine.includes("indian") ||
+    cuisine.includes("biryani") ||
+    cuisine.includes("chinese") ||
+    cuisine.includes("asian") ||
+    cuisine.includes("mughlai") ||
+    cuisine.includes("thai")
+  ) {
+    return { src: "/static/assets/family-dining.jpg", label: "Dining & Cuisine Vibe" };
+  }
+  return { src: "/static/assets/hero-dining.jpg", label: "Curated Dining Ambiance" };
+}
+
+function buildFallbackImageMarkup(rec) {
+  const fb = pickFallbackImage(rec || {});
+  const name = (rec && rec.restaurant_name) || "Restaurant";
   return `
-    <div class="rec-image-placeholder" role="img" aria-label="${escapeHtml(restaurantName)} neutral restaurant placeholder">
-      <svg viewBox="0 0 64 64" width="44" height="44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <circle cx="32" cy="32" r="28" fill="#151316" fill-opacity="0.85" stroke="#FF7138" stroke-width="2"/>
-        <path d="M23 19V31C23 33.2 24.8 35 27 35V46M27 19V28M31 19V31C31 33.2 29.2 35 27 35" stroke="#F5BD70" stroke-width="2.2" stroke-linecap="round"/>
-        <path d="M40 19C42.5 22 42.5 27.5 40 31V46" stroke="#F5BD70" stroke-width="2.2" stroke-linecap="round"/>
-      </svg>
-      <span>No verified restaurant photo in dataset</span>
-    </div>
+    <img src="${fb.src}" alt="${escapeHtml(name)} – ${escapeHtml(fb.label)}" class="rec-fallback-img" loading="lazy" />
+    <span class="rec-category-tag">${escapeHtml(fb.label)}</span>
   `;
 }
 
 function renderCardImageMarkup(rec) {
   const candidateUrl = rec.image_url || rec.photo_url || null;
   if (isValidImageUrl(candidateUrl)) {
-    return `<img src="${escapeHtml(candidateUrl)}" alt="${escapeHtml(rec.restaurant_name)}" loading="lazy" onerror="window.handleCardImageError(this, '${escapeHtml(rec.restaurant_name)}')" />`;
+    const cuisineAttr = escapeHtml(rec.cuisine || "");
+    const nameAttr = escapeHtml(rec.restaurant_name || "Restaurant");
+    return `<img src="${escapeHtml(candidateUrl)}" alt="${nameAttr}" loading="lazy" data-cuisine="${cuisineAttr}" onerror="window.handleCardImageError(this, '${nameAttr}')" />`;
   }
-  return buildNeutralPlaceholderMarkup(rec.restaurant_name || "Restaurant");
+  return buildFallbackImageMarkup(rec);
 }
 
 function handleCardImageError(imgEl, restaurantName) {
@@ -256,7 +278,8 @@ function handleCardImageError(imgEl, restaurantName) {
   const wrap = imgEl.parentElement;
   const ratingPill = wrap.querySelector(".rec-rating-pill");
   const pillHtml = ratingPill ? ratingPill.outerHTML : "";
-  wrap.innerHTML = buildNeutralPlaceholderMarkup(restaurantName || "Restaurant") + pillHtml;
+  const cuisine = imgEl.getAttribute("data-cuisine") || "";
+  wrap.innerHTML = buildFallbackImageMarkup({ restaurant_name: restaurantName, cuisine }) + pillHtml;
 }
 
 if (typeof window !== "undefined") {
@@ -352,7 +375,6 @@ function renderRecommendations(data) {
           occStatus === "aligned" ? "pill-aligned" : occStatus === "caution" ? "pill-caution" : "pill-unknown";
 
         const locationText = formatLocationDisplay(rec);
-        const distanceText = formatDistanceDisplay(rec, state.userCoords);
         const mapsUrl = buildGoogleMapsUrl(rec);
         const dirsUrl = buildGoogleMapsDirectionsUrl(rec, state.userCoords);
 
@@ -373,11 +395,6 @@ function renderRecommendations(data) {
               <div class="location-row">
                 <span class="loc-icon" aria-hidden="true">📍</span>
                 <span>${escapeHtml(locationText)}</span>
-              </div>
-
-              <div class="distance-row">
-                <span class="nav-icon" aria-hidden="true">🧭</span>
-                <span>${escapeHtml(distanceText)}${distanceText === "Distance unavailable" ? " (use Google Maps for route distance)" : ""}</span>
               </div>
 
               <div class="badge-row">
@@ -494,7 +511,6 @@ function openDetailsModal(rec) {
       ${rec.rating !== null && rec.rating !== undefined ? `${escapeHtml(rec.rating)} ★` : "Not rated"}
       ${dna?.review_count !== null && dna?.review_count !== undefined ? ` • ${escapeHtml(dna.review_count)} unique reviews` : ""}
     </p>
-    <p style="font-size:0.86rem; color:var(--text-beige); margin-top:-6px;">🧭 ${escapeHtml(formatDistanceDisplay(rec, state.userCoords))}</p>
     ${themes ? `<div class="badge-row" style="margin-bottom:14px;">${themes}</div>` : ""}
     <div class="evidence-box evidence-pos" style="margin-bottom:10px;">
       <strong>Positive Evidence</strong>
@@ -689,6 +705,478 @@ function initInteractions() {
       );
     });
   }
+
+  initChatbot();
+}
+
+const CHAT_OCCASION_MAP = {
+  "Birthday": { backendOccasion: "Birthday", label: "Birthday" },
+  "Anniversary": { backendOccasion: "Anniversary", label: "Anniversary" },
+  "Date Night": { backendOccasion: "Date night", label: "Date Night" },
+  "Family Gathering": { backendOccasion: "Family outing", label: "Family Gathering" },
+  "Friends Get-together": { backendOccasion: "Friends' meetup", label: "Friends Get-together" },
+  "Valentine's Day": { backendOccasion: "Date night", label: "Valentine's Day" },
+};
+
+const CHAT_MOOD_MAP = {
+  "Cozy & Peaceful": {
+    query: "Cozy and peaceful restaurant with calm ambience, comfortable seating, and relaxed atmosphere",
+    description: "calm ambience, comfortable seating and a relaxed atmosphere",
+  },
+  "Romantic & Elegant": {
+    query: "Romantic and elegant candlelit restaurant with warm lighting and intimate seating",
+    description: "warm lighting, intimate tables and romantic ambiance",
+  },
+  "Lively & Energetic": {
+    query: "Fun, lively and energetic restaurant for groups and upbeat dining",
+    description: "upbeat energy, lively crowd and social group seating",
+  },
+  "Rooftop & Open Air": {
+    query: "Rooftop, garden or open air outdoor dining restaurant with pleasant breeze",
+    description: "rooftop views, open-air tables and outdoor seating",
+  },
+  "Luxury & Fine Dining": {
+    query: "Luxury fine dining restaurant with attentive service and upscale ambiance",
+    description: "attentive hospitality, refined interiors and upscale dining",
+  },
+};
+
+const CHAT_BUDGET_MAP = {
+  "Under ₹500": 500,
+  "Under ₹800": 800,
+  "Under ₹1,200": 1200,
+  "Under ₹2,000": 2000,
+  "Any Budget": null,
+};
+
+function createChatState() {
+  return {
+    flow: null,
+    step: "welcome",
+    occasion: null,
+    occasionLabel: null,
+    mood: null,
+    partySize: null,
+    cuisine: null,
+    maxCost: null,
+    location: null,
+    budgetAsked: false,
+  };
+}
+
+let chatState = createChatState();
+
+function buildChatRecommendPayload(st) {
+  const queryParts = [];
+  if (st.mood && CHAT_MOOD_MAP[st.mood]) {
+    queryParts.push(CHAT_MOOD_MAP[st.mood].query);
+  } else if (st.occasionLabel) {
+    queryParts.push(`Best restaurant experience for ${st.occasionLabel}`);
+  }
+  if (st.partySize && st.partySize !== "Skip") {
+    queryParts.push(`for ${st.partySize}`);
+  }
+  if (st.cuisine && st.cuisine !== "Any Cuisine") {
+    queryParts.push(`serving ${st.cuisine} food`);
+  }
+  const filters = {};
+  if (st.cuisine && st.cuisine !== "Any Cuisine") filters.cuisine = st.cuisine;
+  if (st.maxCost) filters.max_cost = Number(st.maxCost);
+  if (st.location) filters.location = st.location;
+
+  return {
+    query: queryParts.join(" ").trim() || "Great dining experience",
+    occasion: st.occasion || null,
+    filters: Object.keys(filters).length > 0 ? filters : null,
+    top_k: 3,
+  };
+}
+
+function processChatChoice(st, choice, availableCuisines = []) {
+  const next = { ...st };
+
+  if (choice === "occasions" || choice === "Occasions 🎉") {
+    next.flow = "occasions";
+    next.step = "select_occasion";
+    return {
+      state: next,
+      reply: "Which occasion are you planning for?",
+      quickReplies: Object.keys(CHAT_OCCASION_MAP),
+      readyToSearch: false,
+    };
+  }
+
+  if (choice === "mood" || choice === "Explore by Mood ❤️") {
+    next.flow = "mood";
+    next.step = "select_mood";
+    return {
+      state: next,
+      reply: "What kind of dining mood are you looking for?",
+      quickReplies: Object.keys(CHAT_MOOD_MAP),
+      readyToSearch: false,
+    };
+  }
+
+  if (choice === "cuisine" || choice === "Food & Cuisine 🍽️") {
+    next.flow = "cuisine";
+    next.step = "select_cuisine";
+    const core = ["North Indian", "South Indian", "Chinese", "Italian", "Andhra"];
+    const extra = (availableCuisines || []).filter((c) => !core.includes(c)).slice(0, 3);
+    return {
+      state: next,
+      reply: "What cuisine or food preference are you craving?",
+      quickReplies: [...core, ...extra, "Any Cuisine"],
+      readyToSearch: false,
+    };
+  }
+
+  if (choice === "budget" || choice === "Budget 💰") {
+    next.flow = "budget";
+    next.step = "select_budget";
+    return {
+      state: next,
+      reply: "What is your approximate budget?",
+      quickReplies: Object.keys(CHAT_BUDGET_MAP),
+      readyToSearch: false,
+    };
+  }
+
+  if (choice === "Find Restaurants Now" || choice === "Search Now") {
+    return { state: next, reply: "Searching customer reviews for your best matches...", quickReplies: [], readyToSearch: true };
+  }
+
+  if (next.step === "select_occasion" && CHAT_OCCASION_MAP[choice]) {
+    const mapped = CHAT_OCCASION_MAP[choice];
+    next.occasion = mapped.backendOccasion;
+    next.occasionLabel = mapped.label;
+    next.step = "ask_party_size";
+    return {
+      state: next,
+      reply: `Great choice! Let's find a beautiful restaurant for your ${mapped.label} celebration. How many people are joining?`,
+      quickReplies: ["2 people", "4–6 people", "8+ group", "Skip"],
+      readyToSearch: false,
+    };
+  }
+
+  if (next.step === "ask_party_size") {
+    next.partySize = choice;
+    if (next.maxCost === null && !next.budgetAsked) {
+      next.step = "ask_budget";
+      next.budgetAsked = true;
+      return {
+        state: next,
+        reply: "What is your approximate budget?",
+        quickReplies: Object.keys(CHAT_BUDGET_MAP),
+        readyToSearch: false,
+      };
+    }
+    next.step = "ask_cuisine_or_search";
+    return {
+      state: next,
+      reply: "Any preferred cuisine or location? Pick one below or search right away:",
+      quickReplies: ["North Indian", "Italian", "Chinese", "South Indian", "Find Restaurants Now"],
+      readyToSearch: false,
+    };
+  }
+
+  if (next.step === "select_mood" && CHAT_MOOD_MAP[choice]) {
+    next.mood = choice;
+    const desc = CHAT_MOOD_MAP[choice].description;
+    if (next.maxCost === null && !next.budgetAsked) {
+      next.step = "ask_budget";
+      next.budgetAsked = true;
+      return {
+        state: next,
+        reply: `You're looking for a ${choice} restaurant! I'll search for places where customers mention ${desc}. Would you like to pick a budget or search now?`,
+        quickReplies: ["Search Now", "Under ₹800", "Under ₹1,200", "Under ₹2,000"],
+        readyToSearch: false,
+      };
+    }
+    return {
+      state: next,
+      reply: `You're looking for a ${choice} restaurant! Searching for places where customers mention ${desc}...`,
+      quickReplies: [],
+      readyToSearch: true,
+    };
+  }
+
+  if (next.step === "select_cuisine") {
+    next.cuisine = choice;
+    if (next.maxCost === null && !next.budgetAsked) {
+      next.step = "ask_budget";
+      next.budgetAsked = true;
+      return {
+        state: next,
+        reply: `Got it—${choice}! What is your approximate budget, or would you like to search now?`,
+        quickReplies: ["Search Now", ...Object.keys(CHAT_BUDGET_MAP)],
+        readyToSearch: false,
+      };
+    }
+    return { state: next, reply: `Finding top ${choice} spots for you...`, quickReplies: [], readyToSearch: true };
+  }
+
+  if ((next.step === "select_budget" || next.step === "ask_budget") && choice in CHAT_BUDGET_MAP) {
+    next.maxCost = CHAT_BUDGET_MAP[choice];
+    next.budgetAsked = true;
+    if (next.flow === "budget" && !next.cuisine && !next.mood && !next.occasion) {
+      next.step = "ask_cuisine_or_search";
+      return {
+        state: next,
+        reply: `Budget set to ${choice}. Pick a cuisine or mood, or search right away:`,
+        quickReplies: ["North Indian", "Italian", "Cozy & Peaceful", "Birthday", "Find Restaurants Now"],
+        readyToSearch: false,
+      };
+    }
+    if (next.flow === "occasions" && !next.cuisine) {
+      next.step = "ask_cuisine_or_search";
+      return {
+        state: next,
+        reply: "Any preferred cuisine? (You can also type a location or search now)",
+        quickReplies: ["North Indian", "Italian", "South Indian", "Chinese", "Find Restaurants Now"],
+        readyToSearch: false,
+      };
+    }
+    return { state: next, reply: "Finding matching restaurants from customer reviews...", quickReplies: [], readyToSearch: true };
+  }
+
+  if (next.step === "ask_cuisine_or_search") {
+    if (CHAT_MOOD_MAP[choice]) {
+      next.mood = choice;
+    } else if (CHAT_OCCASION_MAP[choice]) {
+      next.occasion = CHAT_OCCASION_MAP[choice].backendOccasion;
+      next.occasionLabel = CHAT_OCCASION_MAP[choice].label;
+    } else {
+      next.cuisine = choice;
+    }
+    return { state: next, reply: "Searching customer reviews for your best matches...", quickReplies: [], readyToSearch: true };
+  }
+
+  return { state: next, reply: null, quickReplies: [], readyToSearch: false };
+}
+
+function appendChatMessage(text, role) {
+  if (!el.chatbotMessages) return null;
+  const div = document.createElement("div");
+  div.className = `chat-msg ${role === "user" ? "chat-user" : "chat-bot"}`;
+  div.textContent = text;
+  el.chatbotMessages.appendChild(div);
+  el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
+  return div;
+}
+
+function renderChatQuickReplies(options, onSelect) {
+  if (!el.chatbotQuickReplies) return;
+  if (!options || options.length === 0) {
+    el.chatbotQuickReplies.innerHTML = "";
+    el.chatbotQuickReplies.classList.add("hidden");
+    return;
+  }
+  el.chatbotQuickReplies.innerHTML = options
+    .map((opt) => `<button type="button" class="chat-quick-btn" data-choice="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`)
+    .join("");
+  el.chatbotQuickReplies.classList.remove("hidden");
+  el.chatbotQuickReplies.querySelectorAll(".chat-quick-btn").forEach((btn) => {
+    btn.addEventListener("click", () => onSelect(btn.dataset.choice));
+  });
+}
+
+function renderChatRecommendations(data) {
+  if (!el.chatbotMessages) return;
+  const recs = data.recommendations || [];
+  if (recs.length === 0) {
+    const alts = data.vibe_rescue && data.vibe_rescue.alternatives ? data.vibe_rescue.alternatives : [];
+    const fallbackText = alts.length
+      ? `I couldn't find a strong match, but here's the closest option: ${alts[0].restaurant_name} (${alts[0].location || "Area N/A"}) — ${alts[0].mismatch_explanation}`
+      : data.insufficient_evidence_reason || "Not enough review evidence matched those combined preferences. Try relaxing a filter or starting over!";
+    appendChatMessage(fallbackText, "bot");
+    return;
+  }
+
+  const listWrap = document.createElement("div");
+  listWrap.className = "chat-rec-list";
+  listWrap.innerHTML = recs
+    .map((rec, idx) => {
+      const ratingTxt = rec.rating !== null && rec.rating !== undefined ? `${rec.rating} ★` : "Not rated";
+      const costTxt = rec.cost !== null && rec.cost !== undefined ? `₹${rec.cost} for two` : "Cost unavailable";
+      const locTxt = formatLocationDisplay(rec);
+      const mapsUrl = buildGoogleMapsUrl(rec);
+      return `
+        <div class="chat-rec-card">
+          <div class="chat-rec-head">
+            <strong>${escapeHtml(rec.restaurant_name)}</strong>
+            <span class="chat-rec-rating">${escapeHtml(ratingTxt)}</span>
+          </div>
+          <div style="color:var(--text-beige);">
+            ${escapeHtml(rec.cuisine || "Cuisine unavailable")} • ${escapeHtml(costTxt)}
+          </div>
+          <div style="color:var(--text-beige);">📍 ${escapeHtml(locTxt)}</div>
+          <div>${escapeHtml(cleanEvidenceText(rec.positive_evidence))}</div>
+          ${rec.negative_evidence ? `<div style="color:var(--peach-coral);">Caution: ${escapeHtml(cleanEvidenceText(rec.negative_evidence))}</div>` : ""}
+          <div class="chat-rec-actions">
+            <button type="button" class="btn btn-soft btn-sm chat-explore-btn" data-idx="${idx}">Explore Restaurant</button>
+            <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-maps btn-sm">Google Maps</a>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  el.chatbotMessages.appendChild(listWrap);
+  listWrap.querySelectorAll(".chat-explore-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rec = recs[Number(btn.dataset.idx)];
+      if (rec) openDetailsModal(rec);
+    });
+  });
+  el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
+}
+
+async function runChatRecommendationSearch() {
+  const payload = buildChatRecommendPayload(chatState);
+  const typingNode = appendChatMessage("Searching customer reviews & AI recommendations...", "bot");
+  if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = true;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/recommend`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (typingNode) typingNode.remove();
+    renderChatRecommendations(data);
+    renderChatQuickReplies(["Start Over", "Back to Main Menu"], (c) => {
+      if (c === "Start Over") resetChatbot();
+      else showChatbotMainMenu();
+    });
+  } catch {
+    if (typingNode) typingNode.textContent = "Sorry, I couldn't fetch recommendations right now. Please try again.";
+  } finally {
+    if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = false;
+  }
+}
+
+function showChatbotMainMenu() {
+  chatState = createChatState();
+  if (el.chatbotBackBtn) el.chatbotBackBtn.classList.add("hidden");
+  renderChatQuickReplies([], () => {});
+  const grid = document.createElement("div");
+  grid.className = "chat-options-grid";
+  grid.innerHTML = `
+    <button type="button" class="chat-option-card" data-flow="occasions">Occasions 🎉</button>
+    <button type="button" class="chat-option-card" data-flow="mood">Explore by Mood ❤️</button>
+    <button type="button" class="chat-option-card" data-flow="cuisine">Food &amp; Cuisine 🍽️</button>
+    <button type="button" class="chat-option-card" data-flow="budget">Budget 💰</button>
+  `;
+  appendChatMessage("What would you like to explore next?", "bot");
+  el.chatbotMessages.appendChild(grid);
+  grid.querySelectorAll(".chat-option-card").forEach((btn) => {
+    btn.addEventListener("click", () => handleChatInteraction(btn.dataset.flow, btn.textContent.trim()));
+  });
+  el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
+}
+
+function resetChatbot() {
+  chatState = createChatState();
+  if (el.chatbotBackBtn) el.chatbotBackBtn.classList.add("hidden");
+  renderChatQuickReplies([], () => {});
+  if (!el.chatbotMessages) return;
+  el.chatbotMessages.innerHTML = `
+    <div class="chat-msg chat-bot">Hi! Welcome to VibeFinder! 👋\nI'm your AI restaurant assistant. What are you looking for today?</div>
+    <div class="chat-options-grid" id="chatbotMainOptions">
+      <button type="button" class="chat-option-card" data-flow="occasions">Occasions 🎉</button>
+      <button type="button" class="chat-option-card" data-flow="mood">Explore by Mood ❤️</button>
+      <button type="button" class="chat-option-card" data-flow="cuisine">Food &amp; Cuisine 🍽️</button>
+      <button type="button" class="chat-option-card" data-flow="budget">Budget 💰</button>
+    </div>
+  `;
+  el.chatbotMessages.querySelectorAll(".chat-option-card").forEach((btn) => {
+    btn.addEventListener("click", () => handleChatInteraction(btn.dataset.flow, btn.textContent.trim()));
+  });
+}
+
+function handleChatInteraction(choiceKey, displayLabel) {
+  appendChatMessage(displayLabel || choiceKey, "user");
+  const outcome = processChatChoice(chatState, choiceKey, state.availableCuisines);
+  chatState = outcome.state;
+  if (el.chatbotBackBtn) el.chatbotBackBtn.classList.remove("hidden");
+  if (outcome.reply) appendChatMessage(outcome.reply, "bot");
+  renderChatQuickReplies(outcome.quickReplies, (c) => handleChatInteraction(c, c));
+  if (outcome.readyToSearch) {
+    runChatRecommendationSearch();
+  }
+}
+
+function initChatbot() {
+  if (!el.chatbotToggleBtn || !el.chatbotPanel || !el.chatbotCloseBtn || !el.chatbotForm) return;
+
+  // Never open automatically: panel remains hidden until explicit user click
+  el.chatbotToggleBtn.addEventListener("click", () => {
+    el.chatbotPanel.classList.remove("hidden");
+    el.chatbotPanel.setAttribute("aria-hidden", "false");
+    el.chatbotToggleBtn.classList.add("hidden");
+    el.chatbotToggleBtn.setAttribute("aria-expanded", "true");
+    if (el.chatbotInput) el.chatbotInput.focus();
+  });
+
+  el.chatbotCloseBtn.addEventListener("click", () => {
+    el.chatbotPanel.classList.add("hidden");
+    el.chatbotPanel.setAttribute("aria-hidden", "true");
+    el.chatbotToggleBtn.classList.remove("hidden");
+    el.chatbotToggleBtn.setAttribute("aria-expanded", "false");
+  });
+
+  if (el.chatbotBackBtn) {
+    el.chatbotBackBtn.addEventListener("click", showChatbotMainMenu);
+  }
+  if (el.chatbotResetBtn) {
+    el.chatbotResetBtn.addEventListener("click", resetChatbot);
+  }
+
+  document.querySelectorAll("#chatbotMainOptions .chat-option-card").forEach((btn) => {
+    btn.addEventListener("click", () => handleChatInteraction(btn.dataset.flow, btn.textContent.trim()));
+  });
+
+  el.chatbotForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = (el.chatbotInput.value || "").trim();
+    if (!msg) return;
+
+    el.chatbotInput.value = "";
+
+    // If user is answering an active step (e.g. party size or location), route through state machine
+    if (chatState.step === "ask_party_size") {
+      handleChatInteraction(msg, msg);
+      return;
+    }
+    if (chatState.step === "ask_cuisine_or_search") {
+      chatState.location = msg;
+      appendChatMessage(msg, "user");
+      runChatRecommendationSearch();
+      return;
+    }
+
+    appendChatMessage(msg, "user");
+    el.chatbotSendBtn.disabled = true;
+    const typingNode = appendChatMessage("Thinking...", "bot");
+
+    try {
+      const res = await fetch(`${API_BASE}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: msg }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (typingNode) typingNode.textContent = data.reply || "No response received.";
+    } catch {
+      if (typingNode) typingNode.textContent = "Sorry, I couldn't reach VibeFinder right now. Please try again.";
+    } finally {
+      el.chatbotSendBtn.disabled = false;
+      if (el.chatbotMessages) el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
+    }
+  });
 }
 
 if (typeof document !== "undefined") {
@@ -702,13 +1190,15 @@ if (typeof document !== "undefined") {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    haversineDistanceKm,
     formatLocationDisplay,
-    formatDistanceDisplay,
     buildGoogleMapsUrl,
     buildGoogleMapsDirectionsUrl,
     isValidImageUrl,
+    pickFallbackImage,
     renderCardImageMarkup,
     shouldShowOutOfDomainState,
+    createChatState,
+    processChatChoice,
+    buildChatRecommendPayload,
   };
 }

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
 <body>
   <!-- Sticky Navigation -->
@@ -15,7 +15,7 @@
     <nav class="nav-container" aria-label="Primary navigation">
       <a href="#home" class="brand-logo" aria-label="VibeFinder Home">
         <img
-          src="/static/assets/VibeFinder%20Restaurant%20Discovery%20Logo.png"
+          src="/static/assets/vibefinder-logo.svg?v=2"
           alt="VibeFinder"
           class="brand-logo-img"
         />
@@ -229,7 +229,7 @@
       <div class="container">
         <div class="section-header" data-reveal>
           <span class="section-eyebrow">Experience Themes</span>
-          <h2 class="section-title">Explore by Mood</h2>
+          <h2 class="section-title">Explore by <span class="text-amber">Mood</span></h2>
           <p class="section-desc">
             Pick a mood to populate your search query—our AI checks real customer reviews rather than assuming attributes.
           </p>
@@ -332,7 +332,7 @@
                 <span aria-hidden="true">🧭</span> Use My Location
               </button>
               <span class="geo-help">
-                Optional: used once in your browser for Google Maps directions and approximate straight-line distance when coordinates exist.
+                Optional: used once in your browser to enable Google Maps directions from your current location.
               </span>
             </div>
             <span class="geo-status hidden" id="geoStatus" aria-live="polite"></span>
@@ -519,10 +519,9 @@
   <footer class="site-footer" id="about">
     <div class="container footer-grid">
       <div>
-        <div class="brand-logo footer-brand">
-          <span class="brand-icon" aria-hidden="true">🍽️</span>
-          <span class="brand-text">Vibe<span>Finder</span></span>
-        </div>
+        <a href="#home" class="brand-logo footer-brand" aria-label="VibeFinder Home">
+          <img src="/static/assets/vibefinder-logo.svg?v=2" alt="VibeFinder" class="brand-logo-img footer-logo-img" />
+        </a>
         <p class="footer-note">
           Evidence-grounded restaurant discovery powered by FastAPI, ChromaDB, FastEmbed, SQLite, and Groq free-tier inference using the Hugging Face Zomato dataset.
         </p>
@@ -544,6 +543,69 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=3"></script>
+  <!-- Floating AI Chatbot (Starts closed; NEVER opens automatically) -->
+  <div class="chatbot-widget" id="chatbotWidget">
+    <button
+      type="button"
+      class="chatbot-fab"
+      id="chatbotToggleBtn"
+      aria-label="Need help? Ask VibeFinder"
+      aria-expanded="false"
+      title="Need help? Ask VibeFinder"
+      data-tooltip="Need help? Ask VibeFinder"
+    >
+      <svg viewBox="0 0 32 32" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M5 7.5C5 5.84 6.34 4.5 8 4.5H24C25.66 4.5 27 5.84 27 7.5V19.5C27 21.16 25.66 22.5 24 22.5H13.5L7.5 27.5V22.5H8C6.34 22.5 5 21.16 5 19.5V7.5Z" fill="#FFF4E6" fill-opacity="0.16" stroke="#FFF4E6" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M12.5 9V13.5C12.5 14.33 13.17 15 14 15V18.5M14 9V12.5M15.5 9V13.5C15.5 14.33 14.83 15 14 15" stroke="#F5B841" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M19.5 9C20.7 10.4 20.7 12.6 19.5 14V18.5" stroke="#F5B841" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <section class="chatbot-panel hidden" id="chatbotPanel" aria-label="VibeFinder Assistant" aria-hidden="true">
+      <header class="chatbot-header">
+        <div class="chatbot-header-title">
+          <span class="chatbot-avatar" aria-hidden="true">🍽️</span>
+          <div>
+            <strong>VibeFinder Assistant</strong>
+            <small>Interactive Restaurant Discovery</small>
+          </div>
+        </div>
+        <div class="chatbot-header-actions">
+          <button type="button" class="chatbot-action-btn hidden" id="chatbotBackBtn" title="Back to main choices">← Back</button>
+          <button type="button" class="chatbot-action-btn" id="chatbotResetBtn" title="Start Over">Start Over</button>
+          <button type="button" class="chatbot-close" id="chatbotCloseBtn" aria-label="Close chatbot">✕</button>
+        </div>
+      </header>
+
+      <div class="chatbot-messages" id="chatbotMessages">
+        <div class="chat-msg chat-bot">
+          Hi! Welcome to VibeFinder! 👋
+I'm your AI restaurant assistant. What are you looking for today?
+        </div>
+        <div class="chat-options-grid" id="chatbotMainOptions">
+          <button type="button" class="chat-option-card" data-flow="occasions">Occasions 🎉</button>
+          <button type="button" class="chat-option-card" data-flow="mood">Explore by Mood ❤️</button>
+          <button type="button" class="chat-option-card" data-flow="cuisine">Food &amp; Cuisine 🍽️</button>
+          <button type="button" class="chat-option-card" data-flow="budget">Budget 💰</button>
+        </div>
+      </div>
+
+      <div class="chatbot-quick-replies hidden" id="chatbotQuickReplies"></div>
+
+      <form class="chatbot-form" id="chatbotForm">
+        <label for="chatbotInput" class="sr-only">Ask VibeFinder</label>
+        <input
+          type="text"
+          id="chatbotInput"
+          maxlength="500"
+          placeholder="Ask about restaurants, budget, or occasions..."
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-primary btn-sm chatbot-send" id="chatbotSendBtn">Send</button>
+      </form>
+    </section>
+  </div>
+
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

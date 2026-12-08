@@ -92,6 +92,7 @@ class VibeRescueAlternative(BaseModel):
     listed_in_city: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    image_url: Optional[str] = None
     cuisine: Optional[str] = None
     cost: Optional[int] = None
     rating: Optional[float] = None
@@ -124,6 +125,7 @@ class RestaurantRecommendation(BaseModel):
     listed_in_city: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    image_url: Optional[str] = None
     match_reason: str
     positive_evidence: str
     negative_evidence: Optional[str] = None

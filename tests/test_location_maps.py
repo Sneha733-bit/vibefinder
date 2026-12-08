@@ -136,30 +136,15 @@ def test_frontend_location_display_cases() -> None:
     )
 
 
-def test_frontend_distance_and_permission_denied_cases() -> None:
-    """Tests missing restaurant coords, denied user permission, and valid Haversine distance."""
-    # Restaurant without coordinates -> Distance unavailable even with userCoords
-    assert (
-        _run_node_eval(
-            'app.formatDistanceDisplay({latitude: null, longitude: null}, {lat: 12.9716, lng: 77.5946})'
-        )
-        == "Distance unavailable"
-    )
-    # Browser location permission denied (userCoords = null) -> Distance unavailable
-    assert (
-        _run_node_eval(
-            'app.formatDistanceDisplay({latitude: 12.9352, longitude: 77.6245}, null)'
-        )
-        == "Distance unavailable"
-    )
-    # Valid mocked coordinates -> Approximate straight-line distance (~5.1 km between MG Road & Koramangala)
-    dist_label = _run_node_eval(
-        'app.formatDistanceDisplay({latitude: 12.9352, longitude: 77.6245}, {lat: 12.9716, lng: 77.5946})'
-    )
-    assert dist_label.startswith("Approximate distance: ")
-    assert dist_label.endswith(" km")
-    km_val = float(dist_label.replace("Approximate distance: ", "").replace(" km", ""))
-    assert 4.0 <= km_val <= 6.5
+def test_distance_display_removed_from_frontend() -> None:
+    """Distance rows, unavailable messages, and route distance text are completely removed."""
+    root = APP_JS_PATH.parent.parent
+    for rel in ("frontend/app.js", "frontend/index.html", "frontend/styles.css"):
+        content = (root / rel).read_text(encoding="utf-8")
+        assert "Distance unavailable" not in content
+        assert "Approximate distance" not in content
+        assert "route distance" not in content
+        assert "distance-row" not in content
 
 
 def test_google_maps_link_generation() -> None:
