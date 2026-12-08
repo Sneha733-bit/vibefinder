@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VibeFinder – AI Restaurant Discovery by Experience &amp; Occasion</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
+</head>
+<body>
+  <!-- Sticky Navigation -->
+  <header class="site-header" id="siteHeader">
+    <nav class="nav-container" aria-label="Primary navigation">
+      <a href="#home" class="brand-logo" aria-label="VibeFinder Home">
+        <img
+          src="/static/assets/VibeFinder%20Restaurant%20Discovery%20Logo.png"
+          alt="VibeFinder"
+          class="brand-logo-img"
+        />
+      </a>
+
+      <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+
+      <ul class="nav-links" id="navLinks">
+        <li><a href="#home" class="nav-link active">Home</a></li>
+        <li><a href="#results" class="nav-link">Explore</a></li>
+        <li><a href="#occasions" class="nav-link">Occasions</a></li>
+        <li><a href="#how-it-works" class="nav-link">How It Works</a></li>
+        <li><a href="#about" class="nav-link">About</a></li>
+        <li class="nav-cta-mobile"><a href="#searchSection" class="btn btn-primary">Find My Vibe</a></li>
+      </ul>
+
+      <a href="#searchSection" class="btn btn-primary nav-cta-desktop">Find My Vibe</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero-section" id="home">
+      <div class="container hero-grid">
+        <div class="hero-content" id="searchSection">
+          <div class="hero-badge animate-fade-up">
+            <span class="badge-dot" aria-hidden="true"></span>
+            AI Restaurant Discovery • Powered by Customer Reviews
+          </div>
+
+          <h1 class="hero-title animate-fade-up delay-1">
+            Find the Place.<br />
+            <span class="text-accent">Feel the Vibe.</span>
+          </h1>
+
+          <p class="hero-subtitle animate-fade-up delay-2">
+            Tell us what you're craving, celebrating, or feeling. Let AI discover restaurants that match your moment.
+          </p>
+
+          <!-- Redesigned Two-Row Search Container -->
+          <form class="search-stack animate-fade-up delay-3" id="searchForm" novalidate>
+            <div class="location-row-box">
+              <label for="locationInput" class="sr-only">Location</label>
+              <span class="input-icon" aria-hidden="true">📍</span>
+              <input
+                type="text"
+                id="locationInput"
+                list="locationOptions"
+                placeholder="Enter your location (optional)"
+                autocomplete="off"
+              />
+              <datalist id="locationOptions"></datalist>
+            </div>
+
+            <div class="search-box">
+              <div class="search-input-group query-group">
+                <label for="queryInput" class="sr-only">Describe your dining vibe</label>
+                <span class="input-icon" aria-hidden="true">✨</span>
+                <input
+                  type="text"
+                  id="queryInput"
+                  maxlength="500"
+                  placeholder="Find a cozy candlelit Italian restaurant for my anniversary."
+                  autocomplete="off"
+                />
+              </div>
+
+              <button type="submit" class="btn btn-primary search-submit" id="discoverBtn">
+                <span class="btn-label">Discover My Vibe</span>
+                <span class="btn-arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Popular Vibes Section -->
+          <div class="popular-vibes animate-fade-up delay-4">
+            <div class="popular-vibes-heading">Popular Vibes</div>
+            <div class="suggested-searches">
+              <button type="button" class="suggestion-chip" data-query="Romantic candlelight dinner">Romantic candlelight dinner</button>
+              <button type="button" class="suggestion-chip" data-query="Peaceful family lunch">Peaceful family lunch</button>
+              <button type="button" class="suggestion-chip" data-query="Budget-friendly birthday" data-occasion="Birthday">Budget-friendly birthday</button>
+              <button type="button" class="suggestion-chip" data-query="Rooftop dining">Rooftop dining</button>
+              <button type="button" class="suggestion-chip" data-query="Weekend food adventure">Weekend food adventure</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hero Visual Collage -->
+        <div class="hero-visual animate-fade-up delay-2">
+          <div class="deco-blob blob-peach" aria-hidden="true"></div>
+          <div class="deco-blob blob-sage" aria-hidden="true"></div>
+          <div class="hero-float-tags" aria-hidden="true">
+            <span class="hero-float-pill">🕯️ Candlelit</span>
+            <span class="hero-float-pill">🌿 Rooftop</span>
+            <span class="hero-float-pill">👨‍👩‍👧‍👦 Family Friendly</span>
+          </div>
+          <div class="hero-photo-frame">
+            <img
+              src="/static/assets/hero-dining.jpg"
+              alt="Warm candlelit restaurant interior with artisan dining tables"
+              class="hero-photo"
+            />
+          </div>
+          <div class="hero-mini-frame" aria-hidden="true">
+            <img src="/static/assets/romantic-dinner.jpg" alt="" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Occasion Explorer -->
+    <section class="section occasions-section" id="occasions">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">Occasion Explorer</span>
+          <h2 class="section-title">Every Occasion Deserves the Perfect Vibe</h2>
+          <p class="section-desc">
+            Select an occasion as your preference—VibeFinder evaluates actual customer reviews to check whether a restaurant truly fits.
+          </p>
+        </div>
+
+        <div class="occasions-grid" id="occasionsGrid">
+          <button type="button" class="occasion-card" data-occasion="Birthday" data-reveal>
+            <img src="/static/assets/friends-cafe.jpg" alt="Birthday dining celebration" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-coral">🎂</span>
+              <span class="occasion-name">Birthday</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Anniversary" data-reveal>
+            <img src="/static/assets/romantic-dinner.jpg" alt="Anniversary candlelit dinner" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-lavender">🥂</span>
+              <span class="occasion-name">Anniversary</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Vacation / Trip" data-reveal>
+            <img src="/static/assets/rooftop-lounge.jpg" alt="Vacation dining experience" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-aqua">🧳</span>
+              <span class="occasion-name">Vacation / Trip</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Family outing" data-reveal>
+            <img src="/static/assets/family-dining.jpg" alt="Family outing meal" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-sage">👨‍👩‍👧‍👦</span>
+              <span class="occasion-name">Family outing</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Friends' meetup" data-reveal>
+            <img src="/static/assets/friends-cafe.jpg" alt="Friends meetup cafe" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-butter">🥳</span>
+              <span class="occasion-name">Friends' meetup</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Date night" data-reveal>
+            <img src="/static/assets/romantic-dinner.jpg" alt="Date night table" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-coral">🕯️</span>
+              <span class="occasion-name">Date night</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Casual dining" data-reveal>
+            <img src="/static/assets/family-dining.jpg" alt="Casual everyday dining" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-peach">🍝</span>
+              <span class="occasion-name">Casual dining</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Business meeting" data-reveal>
+            <img src="/static/assets/hero-dining.jpg" alt="Quiet business meeting venue" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-aqua">💼</span>
+              <span class="occasion-name">Business meeting</span>
+            </div>
+          </button>
+
+          <button type="button" class="occasion-card" data-occasion="Other / Custom" data-reveal>
+            <img src="/static/assets/rooftop-lounge.jpg" alt="Custom dining occasion" loading="lazy" />
+            <div class="occasion-overlay"></div>
+            <div class="occasion-content">
+              <span class="occasion-icon bg-lavender">✨</span>
+              <span class="occasion-name">Other / Custom</span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Explore by Mood -->
+    <section class="section mood-section" id="moods">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">Experience Themes</span>
+          <h2 class="section-title">Explore by Mood</h2>
+          <p class="section-desc">
+            Pick a mood to populate your search query—our AI checks real customer reviews rather than assuming attributes.
+          </p>
+        </div>
+
+        <div class="mood-grid">
+          <button type="button" class="mood-card mood-sage" data-mood="Cozy and peaceful atmosphere for quiet conversation" data-reveal>
+            <img src="/static/assets/hero-dining.jpg" alt="Cozy peaceful restaurant" loading="lazy" />
+            <div class="mood-info">
+              <h3>Cozy &amp; Peaceful</h3>
+              <p>Calm corners &amp; relaxed pace</p>
+            </div>
+          </button>
+
+          <button type="button" class="mood-card mood-lavender" data-mood="Romantic and elegant candlelit dinner" data-reveal>
+            <img src="/static/assets/romantic-dinner.jpg" alt="Romantic elegant dining" loading="lazy" />
+            <div class="mood-info">
+              <h3>Romantic &amp; Elegant</h3>
+              <p>Warm lighting &amp; intimate tables</p>
+            </div>
+          </button>
+
+          <button type="button" class="mood-card mood-butter" data-mood="Fun and lively spot for friends and groups" data-reveal>
+            <img src="/static/assets/friends-cafe.jpg" alt="Fun lively spot" loading="lazy" />
+            <div class="mood-info">
+              <h3>Fun &amp; Lively</h3>
+              <p>Upbeat energy &amp; group seating</p>
+            </div>
+          </button>
+
+          <button type="button" class="mood-card mood-peach" data-mood="Fine dining luxury experience with attentive service" data-reveal>
+            <img src="/static/assets/hero-dining.jpg" alt="Luxury fine dining" loading="lazy" />
+            <div class="mood-info">
+              <h3>Luxury Experience</h3>
+              <p>Elevated hospitality &amp; plating</p>
+            </div>
+          </button>
+
+          <button type="button" class="mood-card mood-aqua" data-mood="Outdoor garden or rooftop dining with fresh air" data-reveal>
+            <img src="/static/assets/rooftop-lounge.jpg" alt="Outdoor rooftop dining" loading="lazy" />
+            <div class="mood-info">
+              <h3>Outdoor &amp; Nature</h3>
+              <p>Open-air seating &amp; greenery</p>
+            </div>
+          </button>
+
+          <button type="button" class="mood-card mood-coral" data-mood="Trendy and aesthetic cafe with great desserts" data-reveal>
+            <img src="/static/assets/friends-cafe.jpg" alt="Trendy aesthetic cafe" loading="lazy" />
+            <div class="mood-info">
+              <h3>Trendy &amp; Aesthetic</h3>
+              <p>Photogenic interiors &amp; brunch</p>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Search Results & Recommendations -->
+    <section class="section results-section" id="results">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">Personalized &amp; Evidence-Backed</span>
+          <h2 class="section-title">Discover Places Worth Experiencing</h2>
+          <p class="section-desc">
+            Up to three grounded recommendations—complete with positive and negative customer review signals.
+          </p>
+        </div>
+
+        <!-- Unified Compact Filter & Location Control Panel -->
+        <div class="controls-panel" id="controlsPanel" data-reveal>
+          <div class="filter-bar" id="filterBar">
+            <div class="filter-field">
+              <label for="cuisineFilter">Cuisine</label>
+              <select id="cuisineFilter">
+                <option value="">Any cuisine</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="budgetFilter">Max Cost (for two)</label>
+              <input type="number" id="budgetFilter" min="1" step="50" placeholder="e.g. 1000" />
+            </div>
+            <div class="filter-field">
+              <label for="ratingFilter">Minimum Rating</label>
+              <select id="ratingFilter">
+                <option value="">Any rating</option>
+                <option value="3.5">3.5+ ★</option>
+                <option value="4.0">4.0+ ★</option>
+                <option value="4.3">4.3+ ★</option>
+              </select>
+            </div>
+            <div class="filter-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="applyFiltersBtn">Apply Filters</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="clearFiltersBtn">Clear Filters</button>
+            </div>
+          </div>
+
+          <div class="geolocation-bar" id="geolocationBar">
+            <div class="geo-info">
+              <button type="button" class="btn btn-soft btn-sm geo-btn" id="useMyLocationBtn">
+                <span aria-hidden="true">🧭</span> Use My Location
+              </button>
+              <span class="geo-help">
+                Optional: used once in your browser for Google Maps directions and approximate straight-line distance when coordinates exist.
+              </span>
+            </div>
+            <span class="geo-status hidden" id="geoStatus" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <!-- Active Search Summary -->
+        <div class="search-summary hidden" id="searchSummary" aria-live="polite"></div>
+
+        <!-- Loading Skeleton matching recommendation card layout -->
+        <div class="loading-state hidden" id="loadingState" aria-live="polite">
+          <div class="loading-banner">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Searching customer reviews &amp; evaluating vibe evidence...</span>
+          </div>
+          <div class="cards-grid">
+            <div class="skeleton-card">
+              <div class="skel-img"></div>
+              <div class="skel-body">
+                <div class="skel-line skel-title"></div>
+                <div class="skel-line skel-sub"></div>
+                <div class="skel-pills"><span></span><span></span></div>
+                <div class="skel-box"></div>
+                <div class="skel-box"></div>
+              </div>
+            </div>
+            <div class="skeleton-card">
+              <div class="skel-img"></div>
+              <div class="skel-body">
+                <div class="skel-line skel-title"></div>
+                <div class="skel-line skel-sub"></div>
+                <div class="skel-pills"><span></span><span></span></div>
+                <div class="skel-box"></div>
+                <div class="skel-box"></div>
+              </div>
+            </div>
+            <div class="skeleton-card">
+              <div class="skel-img"></div>
+              <div class="skel-body">
+                <div class="skel-line skel-title"></div>
+                <div class="skel-line skel-sub"></div>
+                <div class="skel-pills"><span></span><span></span></div>
+                <div class="skel-box"></div>
+                <div class="skel-box"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Error / Retry Banner -->
+        <div class="status-banner error-banner hidden" id="errorBanner" role="alert">
+          <div>
+            <strong>Something went wrong</strong>
+            <p id="errorMessage"></p>
+          </div>
+          <button type="button" class="btn btn-primary" id="retryBtn">Try Again</button>
+        </div>
+
+        <!-- Fallback / Insufficient Evidence Banner -->
+        <div class="status-banner info-banner hidden" id="infoBanner" aria-live="polite">
+          <div>
+            <strong id="infoBannerTitle">Notice</strong>
+            <p id="infoBannerMessage"></p>
+          </div>
+        </div>
+
+        <!-- Compact Empty Initial State (No Fake Restaurant Cards) -->
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon-ring" aria-hidden="true">✨</div>
+          <div>
+            <h3>Let's find your vibe</h3>
+            <p>
+              Describe your ideal dining experience above, select an occasion or mood, or apply filters to discover up to 3 evidence-grounded restaurants.
+            </p>
+          </div>
+        </div>
+
+        <!-- Dedicated Out-of-Domain / No-Result Fallback State -->
+        <div class="out-of-domain-state hidden" id="outOfDomainState" aria-live="polite">
+          <div class="ood-illustration" aria-hidden="true">
+            <svg viewBox="0 0 180 120" width="180" height="120" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="90" cy="60" r="52" fill="#292126" stroke="#493A3D" stroke-width="1.5"/>
+              <circle cx="138" cy="30" r="14" fill="#F5BD70" fill-opacity="0.28"/>
+              <circle cx="42" cy="90" r="10" fill="#FF7138" fill-opacity="0.32"/>
+              <circle cx="90" cy="60" r="32" fill="#21171B" stroke="#FF7138" stroke-width="3"/>
+              <path d="M90 36L97 56L114 60L97 64L90 84L83 64L66 60L83 56L90 36Z" fill="#FF7138"/>
+              <circle cx="90" cy="60" r="5" fill="#F5BD70"/>
+            </svg>
+          </div>
+          <h3>VibeFinder specializes in restaurant discovery.</h3>
+          <p class="ood-reason" id="oodReason">
+            We couldn't find matching restaurant evidence for that request. Try one of these popular dining searches:
+          </p>
+          <div class="ood-suggestions">
+            <button type="button" class="suggestion-chip ood-chip" data-query="Birthday Dinner" data-occasion="Birthday">Birthday Dinner</button>
+            <button type="button" class="suggestion-chip ood-chip" data-query="Family Lunch" data-occasion="Family outing">Family Lunch</button>
+            <button type="button" class="suggestion-chip ood-chip" data-query="Romantic Date" data-occasion="Date night">Romantic Date</button>
+            <button type="button" class="suggestion-chip ood-chip" data-query="Friends Meetup" data-occasion="Friends' meetup">Friends Meetup</button>
+          </div>
+          <button type="button" class="btn btn-primary" id="returnDiscoveryBtn">
+            Return to Restaurant Discovery
+          </button>
+        </div>
+
+        <!-- Up to 3 Recommendation Cards -->
+        <div class="cards-grid" id="recommendationsGrid"></div>
+
+        <!-- Hidden Gem Section -->
+        <div class="feature-spotlight hidden" id="hiddenGemSection"></div>
+
+        <!-- Vibe Rescue Section -->
+        <div class="vibe-rescue-panel hidden" id="vibeRescueSection"></div>
+      </div>
+    </section>
+
+    <!-- VibeFinder AI Features -->
+    <section class="section ai-features-section" id="ai-features">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">Built-In Guardrails &amp; Intelligence</span>
+          <h2 class="section-title">What Makes VibeFinder Honest</h2>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card" data-reveal>
+            <div class="feature-icon bg-coral">🎭</div>
+            <h3>Emotion × Occasion Intelligence</h3>
+            <p>Matches your requested mood and occasion against real review themes without assuming unverified suitability.</p>
+          </article>
+          <article class="feature-card" data-reveal>
+            <div class="feature-icon bg-sage">⚖️</div>
+            <h3>Vibe Truth Detector</h3>
+            <p>Surfaces conflicting positive and negative review signals transparently so you see cautions before you go.</p>
+          </article>
+          <article class="feature-card" data-reveal>
+            <div class="feature-icon bg-lavender">🧬</div>
+            <h3>Vibe DNA Card</h3>
+            <p>Summarizes dataset facts alongside review-grounded experience themes and source chunk references.</p>
+          </article>
+          <article class="feature-card" data-reveal>
+            <div class="feature-icon bg-butter">💎</div>
+            <h3>Hidden Gems</h3>
+            <p>Highlights lesser-reviewed venues only when actual customer review evidence strongly supports your request.</p>
+          </article>
+          <article class="feature-card" data-reveal>
+            <div class="feature-icon bg-aqua">🛟</div>
+            <h3>Vibe Rescue</h3>
+            <p>Offers closest evidence-supported alternatives or filter relaxation tips when no strong match exists.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- How VibeFinder Works -->
+    <section class="section how-section" id="how-it-works">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">Simple 3-Step Flow</span>
+          <h2 class="section-title">How VibeFinder Works</h2>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card step-peach" data-reveal>
+            <span class="step-number">01</span>
+            <h3>Tell Us Your Vibe</h3>
+            <p>Enter a natural-language request, pick an optional occasion, and narrow by location, cuisine, budget, or rating.</p>
+          </div>
+          <div class="step-card step-sage" data-reveal>
+            <span class="step-number">02</span>
+            <h3>AI Reads &amp; Analyses</h3>
+            <p>Semantic search retrieves relevant restaurant profiles and customer reviews, then compares positive and negative evidence.</p>
+          </div>
+          <div class="step-card step-aqua" data-reveal>
+            <span class="step-number">03</span>
+            <h3>Discover Your Match</h3>
+            <p>Explore up to 3 grounded recommendations with Vibe DNA Cards, Vibe Truth cautions, and transparent source evidence.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer" id="about">
+    <div class="container footer-grid">
+      <div>
+        <div class="brand-logo footer-brand">
+          <span class="brand-icon" aria-hidden="true">🍽️</span>
+          <span class="brand-text">Vibe<span>Finder</span></span>
+        </div>
+        <p class="footer-note">
+          Evidence-grounded restaurant discovery powered by FastAPI, ChromaDB, FastEmbed, SQLite, and Groq free-tier inference using the Hugging Face Zomato dataset.
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="#home">Home</a>
+        <a href="#occasions">Occasions</a>
+        <a href="#results">Explore</a>
+        <a href="#how-it-works">How It Works</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Vibe DNA Details Modal -->
+  <div class="modal-backdrop hidden" id="detailsModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close details">✕</button>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>

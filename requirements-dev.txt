@@ -1,0 +1,6 @@
+-r requirements.txt
+datasets>=2.19.0,<4.0.0
+huggingface_hub>=0.23.0,<1.0.0
+hf_xet>=1.0.0
+pytest>=8.2.0,<9.0.0
+httpx>=0.27.0,<1.0.0
