@@ -2,14 +2,10 @@ services:
   - type: web
     name: vibefinder
     runtime: python
-    plan: starter
-    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt && python scripts/fetch_artifacts.py
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
-    disk:
-      name: vibefinder-data
-      mountPath: /opt/render/project/src/data
-      sizeGB: 2
     envVars:
       - key: APP_ENV
         value: production
@@ -17,6 +13,8 @@ services:
         sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-20b
+      - key: ARTIFACTS_URL
+        sync: false
       - key: DATASET_ID
         value: ManikaSaini/zomato-restaurant-recommendation
       - key: DATASET_SPLIT
@@ -25,3 +23,17 @@ services:
         value: data/vector_store/chroma_db
       - key: CHROMA_COLLECTION_NAME
         value: vibefinder_restaurants
+      - key: FASTEMBED_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: ANONYMIZED_TELEMETRY
+        value: "False"
+      - key: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - key: PYTHONUNBUFFERED
+        value: "1"

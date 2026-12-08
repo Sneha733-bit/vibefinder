@@ -31,5 +31,7 @@ chroma_db/
 
 # Temporary files & OS
 *.tmp
+*.tar.gz
+*.zip
 .DS_Store
 Thumbs.db

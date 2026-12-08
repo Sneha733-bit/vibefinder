@@ -25,6 +25,7 @@ def _run_node_chat_script(script: str) -> dict:
         ["node", "-e", full_script],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     return json.loads(proc.stdout.strip())

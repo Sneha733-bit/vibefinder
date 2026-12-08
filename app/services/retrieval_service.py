@@ -7,6 +7,7 @@ by `restaurant_id`, and preserves original review text and provenance IDs.
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -202,10 +203,12 @@ class SemanticRetriever:
             raw = self._embed_fn([text])
         else:
             if self._embedding_service is None:
+                threads_val = os.environ.get("FASTEMBED_THREADS", "1")
                 self._embedding_service = EmbeddingService(
                     model_name=DEFAULT_EMBEDDING_MODEL,
                     expected_dim=self.expected_dim,
                     cache_dir="data/raw/fastembed_cache",
+                    threads=int(threads_val) if threads_val else 1,
                 )
             raw = self._embedding_service.embed_texts([text], batch_size=1)
         return l2_normalize_and_validate(raw, expected_dim=self.expected_dim)
