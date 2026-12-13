@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=10" />
+  <link rel="stylesheet" href="/static/styles.css?v=16" />
 </head>
 <body>
   <!-- Sticky Navigation -->
@@ -31,10 +31,7 @@
         <li><a href="#occasions" class="nav-link">Occasions</a></li>
         <li><a href="#how-it-works" class="nav-link">How It Works</a></li>
         <li><a href="#about" class="nav-link">About</a></li>
-        <li class="nav-cta-mobile"><a href="#searchSection" class="btn btn-primary">Find My Vibe</a></li>
       </ul>
-
-      <a href="#searchSection" class="btn btn-primary nav-cta-desktop">Find My Vibe</a>
     </nav>
   </header>
 
@@ -410,7 +407,7 @@
           </div>
         </div>
 
-        <!-- Dedicated Out-of-Domain / No-Result Fallback State -->
+        <!-- Dedicated Out-of-Domain Fallback State -->
         <div class="out-of-domain-state hidden" id="outOfDomainState" aria-live="polite">
           <div class="ood-illustration" aria-hidden="true">
             <svg viewBox="0 0 180 120" width="180" height="120" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -425,6 +422,24 @@
           <h3>VibeFinder specializes in restaurant discovery.</h3>
           <p class="ood-reason" id="oodReason">
             We couldn't find matching restaurant evidence for that request. Try one of these popular dining searches:
+          </p>
+        </div>
+
+        <!-- Dedicated No-Match Restaurant State -->
+        <div class="out-of-domain-state hidden" id="noMatchState" aria-live="polite">
+          <div class="ood-illustration" aria-hidden="true">
+            <svg viewBox="0 0 180 120" width="180" height="120" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="90" cy="60" r="50" fill="#2B1913" stroke="#4D352A" stroke-width="1.5"/>
+              <circle cx="90" cy="64" r="32" fill="#21130F" stroke="#F59A32" stroke-width="2.5"/>
+              <circle cx="90" cy="64" r="22" stroke="#C8B7A8" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <circle cx="118" cy="36" r="13" fill="#302019" stroke="#F59A32" stroke-width="2"/>
+              <path d="M127 45L135 53" stroke="#F59A32" stroke-width="2.5" stroke-linecap="round"/>
+              <path d="M84 54V74M88 54V62C88 64 86 65 84 65C82 65 80 64 80 62V54M96 54C99 57 99 62 96 65V74" stroke="#F5EBDD" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <h3>No Perfect Match Found</h3>
+          <p class="ood-reason" id="noMatchReason">
+            We couldn't find a restaurant that closely matches your preferences. Try adjusting your location, relaxing your budget, or exploring a broader preference.
           </p>
           <div class="ood-suggestions">
             <button type="button" class="suggestion-chip ood-chip" data-query="Birthday Dinner" data-occasion="Birthday">Birthday Dinner</button>
@@ -606,6 +621,6 @@ I'm your AI restaurant assistant. What are you looking for today?
     </section>
   </div>
 
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/app.js?v=15"></script>
 </body>
 </html>

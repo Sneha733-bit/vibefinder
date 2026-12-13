@@ -20,11 +20,16 @@ function formatLocationDisplay(item) {
 }
 
 function buildGoogleMapsUrl(item) {
-  const parts = [item.restaurant_name, item.address || item.location || ""].filter(
+  const verifiedLocation =
+    (item.address && String(item.address).trim()) ||
+    (item.location && String(item.location).trim()) ||
+    "";
+  if (!verifiedLocation) return null;
+  const parts = [item.restaurant_name, verifiedLocation].filter(
     (p) => p && String(p).trim()
   );
   const query = parts.join(", ");
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+  return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query }).toString()}`;
 }
 
 function buildGoogleMapsDirectionsUrl(item, userCoords) {
@@ -112,7 +117,28 @@ const el =
 
 function cleanEvidenceText(text) {
   if (!text) return "";
-  return String(text).replace(/^\[[0-9a-f]{8,24}\]\s*/i, "").trim();
+  let s = String(text)
+    .replace(/\s*\[[0-9a-z_-]{6,64}\]\s*/gi, " ")
+    .replace(/â€™/g, "'")
+    .replace(/â€˜/g, "'")
+    .replace(/â€œ/g, '"')
+    .replace(/â€\u009d/g, '"')
+    .replace(/â€“/g, "–")
+    .replace(/â€”/g, "—")
+    .replace(/â€¦/g, "…")
+    .replace(/â‚¹/g, "₹")
+    .replace(/Â /g, " ")
+    .replace(/Â/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return s;
+}
+
+function summarizeEvidenceText(text, maxLen = 185) {
+  const cleaned = cleanEvidenceText(text);
+  if (!cleaned || cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, maxLen).replace(/\s+\S*$/, "");
+  return `${sliced || cleaned.slice(0, maxLen)}…`;
 }
 
 function escapeHtml(value) {
@@ -336,20 +362,35 @@ function renderRecommendations(data) {
   if (recs.length === 0) {
     el.recommendationsGrid.innerHTML = "";
     el.emptyState.classList.add("hidden");
+    const noMatchState = document.getElementById("noMatchState");
+    const noMatchReason = document.getElementById("noMatchReason");
     if (shouldShowOutOfDomainState(data)) {
-      if (el.oodReason) {
-        el.oodReason.textContent =
-          data.insufficient_evidence_reason ||
-          (data.vibe_rescue && data.vibe_rescue.reason) ||
-          "We couldn't find matching restaurant evidence for that request. Try one of these popular dining searches:";
+      const isOod = (data.insufficient_evidence_reason || "").includes("designed to help you discover restaurants");
+      if (isOod) {
+        if (noMatchState) noMatchState.classList.add("hidden");
+        if (el.oodReason) {
+          el.oodReason.textContent =
+            data.insufficient_evidence_reason ||
+            "We couldn't find matching restaurant evidence for that request. Try one of these popular dining searches:";
+        }
+        if (el.outOfDomainState) el.outOfDomainState.classList.remove("hidden");
+      } else {
+        if (el.outOfDomainState) el.outOfDomainState.classList.add("hidden");
+        if (noMatchReason) {
+          noMatchReason.textContent =
+            "We couldn't find a restaurant that closely matches your preferences. Try adjusting your location, relaxing your budget, or exploring a broader preference.";
+        }
+        if (noMatchState) noMatchState.classList.remove("hidden");
       }
-      if (el.outOfDomainState) el.outOfDomainState.classList.remove("hidden");
-    } else if (el.outOfDomainState) {
-      el.outOfDomainState.classList.add("hidden");
+    } else {
+      if (el.outOfDomainState) el.outOfDomainState.classList.add("hidden");
+      if (noMatchState) noMatchState.classList.add("hidden");
     }
   } else {
     el.emptyState.classList.add("hidden");
     if (el.outOfDomainState) el.outOfDomainState.classList.add("hidden");
+    const noMatchState = document.getElementById("noMatchState");
+    if (noMatchState) noMatchState.classList.add("hidden");
     el.recommendationsGrid.innerHTML = recs
       .map((rec, idx) => {
         const ratingText = rec.rating !== null && rec.rating !== undefined ? `${rec.rating} ★` : "Not rated";
@@ -406,14 +447,14 @@ function renderRecommendations(data) {
 
               <div class="evidence-box evidence-pos">
                 <strong>Positive Review Evidence</strong>
-                ${escapeHtml(cleanEvidenceText(rec.positive_evidence) || "Not enough review evidence available yet.")}
+                ${escapeHtml(summarizeEvidenceText(rec.positive_evidence) || "Not enough review evidence available yet.")}
               </div>
 
               ${
                 rec.negative_evidence
                   ? `<div class="evidence-box evidence-neg">
                       <strong>Negative / Caution Evidence</strong>
-                      ${escapeHtml(cleanEvidenceText(rec.negative_evidence))}
+                      ${escapeHtml(summarizeEvidenceText(rec.negative_evidence))}
                     </div>`
                   : ""
               }
@@ -467,9 +508,9 @@ function renderRecommendations(data) {
   }
 
   // Vibe Rescue
-  if (data.vibe_rescue && data.vibe_rescue.triggered) {
+  if (data.vibe_rescue && data.vibe_rescue.triggered && Array.isArray(data.vibe_rescue.alternatives) && data.vibe_rescue.alternatives.length > 0) {
     const vr = data.vibe_rescue;
-    const altsHtml = (vr.alternatives || [])
+    const altsHtml = vr.alternatives
       .map(
         (alt) => `
           <div class="rescue-alt-card">
@@ -478,8 +519,8 @@ function renderRecommendations(data) {
               ${escapeHtml(alt.location || "Location unavailable")} • ${escapeHtml(alt.cuisine || "Cuisine unavailable")} • ${alt.rating !== null && alt.rating !== undefined ? `${escapeHtml(alt.rating)} ★` : "Not rated"}
             </div>
             <p style="font-size:0.88rem; margin:0 0 8px;">${escapeHtml(alt.mismatch_explanation)}</p>
-            ${alt.positive_evidence ? `<div style="font-size:0.82rem; margin-bottom:4px;"><strong>Positive:</strong> ${escapeHtml(alt.positive_evidence)}</div>` : ""}
-            ${alt.negative_evidence ? `<div style="font-size:0.82rem;"><strong>Caution:</strong> ${escapeHtml(alt.negative_evidence)}</div>` : ""}
+            ${alt.positive_evidence ? `<div style="font-size:0.82rem; margin-bottom:4px;"><strong>Positive:</strong> ${escapeHtml(cleanEvidenceText(alt.positive_evidence))}</div>` : ""}
+            ${alt.negative_evidence ? `<div style="font-size:0.82rem;"><strong>Caution:</strong> ${escapeHtml(cleanEvidenceText(alt.negative_evidence))}</div>` : ""}
           </div>
         `
       )
@@ -980,15 +1021,29 @@ function renderChatQuickReplies(options, onSelect) {
   });
 }
 
+function buildChatNoResultsMarkup() {
+  return `
+    <div class="chat-no-results-card" role="status" aria-live="polite">
+      <div class="chat-no-results-icon-wrap">
+        <img src="/static/assets/vibefinder-logo.svg?v=2" alt="VibeFinder" class="chat-no-results-icon" />
+      </div>
+      <strong class="chat-no-results-title">No Matches Found</strong>
+      <p class="chat-no-results-body">
+        We couldn't find a restaurant matching your preferences right now. Try changing your cuisine, budget, location or dining experience. Let's find another place for you!
+      </p>
+      <p class="chat-no-results-hint">Try adjusting your search to discover more options.</p>
+    </div>
+  `;
+}
+
 function renderChatRecommendations(data) {
   if (!el.chatbotMessages) return;
   const recs = data.recommendations || [];
   if (recs.length === 0) {
-    const alts = data.vibe_rescue && data.vibe_rescue.alternatives ? data.vibe_rescue.alternatives : [];
-    const fallbackText = alts.length
-      ? `I couldn't find a strong match, but here's the closest option: ${alts[0].restaurant_name} (${alts[0].location || "Area N/A"}) — ${alts[0].mismatch_explanation}`
-      : data.insufficient_evidence_reason || "Not enough review evidence matched those combined preferences. Try relaxing a filter or starting over!";
-    appendChatMessage(fallbackText, "bot");
+    const emptyWrap = document.createElement("div");
+    emptyWrap.innerHTML = buildChatNoResultsMarkup();
+    el.chatbotMessages.appendChild(emptyWrap.firstElementChild);
+    el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
     return;
   }
 
@@ -996,25 +1051,29 @@ function renderChatRecommendations(data) {
   listWrap.className = "chat-rec-list";
   listWrap.innerHTML = recs
     .map((rec, idx) => {
-      const ratingTxt = rec.rating !== null && rec.rating !== undefined ? `${rec.rating} ★` : "Not rated";
+      const ratingTxt = rec.rating !== null && rec.rating !== undefined ? `${rec.rating}` : "Not rated";
       const costTxt = rec.cost !== null && rec.cost !== undefined ? `₹${rec.cost} for two` : "Cost unavailable";
       const locTxt = formatLocationDisplay(rec);
       const mapsUrl = buildGoogleMapsUrl(rec);
+      const mapsHtml = mapsUrl
+        ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="chat-maps-link">📍 View on Google Maps →</a>`
+        : "";
       return `
         <div class="chat-rec-card">
           <div class="chat-rec-head">
             <strong>${escapeHtml(rec.restaurant_name)}</strong>
-            <span class="chat-rec-rating">${escapeHtml(ratingTxt)}</span>
           </div>
-          <div style="color:var(--text-beige);">
-            ${escapeHtml(rec.cuisine || "Cuisine unavailable")} • ${escapeHtml(costTxt)}
+          <div class="chat-rec-meta-list">
+            <div>⭐ ${escapeHtml(ratingTxt)}</div>
+            <div>💰 ${escapeHtml(costTxt)}</div>
+            <div>📍 ${escapeHtml(locTxt)}</div>
           </div>
-          <div style="color:var(--text-beige);">📍 ${escapeHtml(locTxt)}</div>
-          <div>${escapeHtml(cleanEvidenceText(rec.positive_evidence))}</div>
-          ${rec.negative_evidence ? `<div style="color:var(--peach-coral);">Caution: ${escapeHtml(cleanEvidenceText(rec.negative_evidence))}</div>` : ""}
+          ${rec.cuisine ? `<div style="color:var(--text-beige);">${escapeHtml(rec.cuisine)}</div>` : ""}
+          ${rec.positive_evidence ? `<div>${escapeHtml(summarizeEvidenceText(rec.positive_evidence, 150))}</div>` : ""}
+          ${rec.negative_evidence ? `<div style="color:var(--peach-coral);">Caution: ${escapeHtml(summarizeEvidenceText(rec.negative_evidence, 130))}</div>` : ""}
+          ${mapsHtml}
           <div class="chat-rec-actions">
             <button type="button" class="btn btn-soft btn-sm chat-explore-btn" data-idx="${idx}">Explore Restaurant</button>
-            <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-maps btn-sm">Google Maps</a>
           </div>
         </div>
       `;
@@ -1046,10 +1105,19 @@ async function runChatRecommendationSearch() {
     const data = await res.json();
     if (typingNode) typingNode.remove();
     renderChatRecommendations(data);
-    renderChatQuickReplies(["Start Over", "Back to Main Menu"], (c) => {
-      if (c === "Start Over") resetChatbot();
-      else showChatbotMainMenu();
-    });
+    chatState = createChatState();
+    const noMatches = !(data.recommendations && data.recommendations.length > 0);
+    if (noMatches) {
+      renderChatQuickReplies(
+        ["Occasions 🎉", "Explore by Mood ❤️", "Food & Cuisine 🍽️", "Budget 💰"],
+        (c) => handleChatInteraction(c, c)
+      );
+    } else {
+      renderChatQuickReplies(["Start Over", "Back to Main Menu"], (c) => {
+        if (c === "Start Over") resetChatbot();
+        else showChatbotMainMenu();
+      });
+    }
   } catch {
     if (typingNode) typingNode.textContent = "Sorry, I couldn't fetch recommendations right now. Please try again.";
   } finally {
@@ -1113,6 +1181,7 @@ function initChatbot() {
 
   // Never open automatically: panel remains hidden until explicit user click
   el.chatbotToggleBtn.addEventListener("click", () => {
+    document.body.classList.add("chatbot-split-open");
     el.chatbotPanel.classList.remove("hidden");
     el.chatbotPanel.setAttribute("aria-hidden", "false");
     el.chatbotToggleBtn.classList.add("hidden");
@@ -1121,6 +1190,7 @@ function initChatbot() {
   });
 
   el.chatbotCloseBtn.addEventListener("click", () => {
+    document.body.classList.remove("chatbot-split-open");
     el.chatbotPanel.classList.add("hidden");
     el.chatbotPanel.setAttribute("aria-hidden", "true");
     el.chatbotToggleBtn.classList.remove("hidden");
@@ -1169,7 +1239,19 @@ function initChatbot() {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (typingNode) typingNode.textContent = data.reply || "No response received.";
+      if (data.recommendations && data.recommendations.length > 0) {
+        if (typingNode) typingNode.textContent = "Here are the top evidence-grounded matches I found:";
+        renderChatRecommendations(data);
+      } else if (data.status === "insufficient_evidence" || data.status === "vibe_rescue" || data.status === "ok" || data.status === "fallback") {
+        if (typingNode) typingNode.remove();
+        renderChatRecommendations({ recommendations: [] });
+        renderChatQuickReplies(
+          ["Occasions 🎉", "Explore by Mood ❤️", "Food & Cuisine 🍽️", "Budget 💰"],
+          (c) => handleChatInteraction(c, c)
+        );
+      } else {
+        if (typingNode) typingNode.textContent = data.reply || "No response received.";
+      }
     } catch {
       if (typingNode) typingNode.textContent = "Sorry, I couldn't reach VibeFinder right now. Please try again.";
     } finally {
@@ -1193,6 +1275,8 @@ if (typeof module !== "undefined" && module.exports) {
     formatLocationDisplay,
     buildGoogleMapsUrl,
     buildGoogleMapsDirectionsUrl,
+    cleanEvidenceText,
+    summarizeEvidenceText,
     isValidImageUrl,
     pickFallbackImage,
     renderCardImageMarkup,
@@ -1200,5 +1284,6 @@ if (typeof module !== "undefined" && module.exports) {
     createChatState,
     processChatChoice,
     buildChatRecommendPayload,
+    buildChatNoResultsMarkup,
   };
 }

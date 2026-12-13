@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional
 
@@ -212,12 +213,81 @@ async def get_filters(request: Request) -> FiltersResponse:
     return filters
 
 
+_DINING_KEYWORDS = (
+    "restaurant", "restaurants", "cafe", "cafes", "bistro", "diner", "eatery",
+    "food", "eat", "dine", "dining", "dinner", "lunch", "breakfast", "brunch",
+    "meal", "dish", "dishes", "cuisine", "cuisines", "menu", "buffet", "thali",
+    "biryani", "pizza", "pasta", "burger", "sushi", "noodles", "dosa", "idli",
+    "curry", "tandoori", "dessert", "cake", "coffee", "tea", "bakery", "bar",
+    "pub", "lounge", "rooftop", "candlelight", "candlelit", "cozy", "romantic",
+    "quiet", "peaceful", "lively", "family", "friends", "birthday", "anniversary",
+    "date", "valentine", "budget", "cheap", "affordable", "luxury", "fine dining",
+    "ambience", "ambiance", "vibe", "seating", "table", "spot", "spots", "place",
+    "places", "hangout", "indian", "italian", "chinese", "andhra", "continental",
+    "mexican", "thai", "mughlai", "seafood", "vegan", "veg", "non-veg",
+    "bangalore", "bengaluru", "koramangala", "indiranagar", "banashankari",
+    "jayanagar", "whitefield", "hsr", "btm", "mg road",
+)
+
+_OUT_OF_DOMAIN_PATTERNS = (
+    re.compile(r"\b(?:capital of|weather|forecast|president|prime minister|news|cricket|football|movie|song|lyrics)\b", re.IGNORECASE),
+    re.compile(r"\b(?:python|javascript|java|html|css|sql|code|programming|algorithm|debug|compile)\b", re.IGNORECASE),
+    re.compile(r"\b(?:equation|calculate|homework|essay|poem|story|translate|define|meaning of)\b", re.IGNORECASE),
+    re.compile(r"\b(?:tell me a joke|who is|what is the|how to install|bitcoin|crypto|stock price)\b", re.IGNORECASE),
+)
+
+
+def _is_out_of_domain_query(
+    query: str,
+    occasion: Optional[str] = None,
+    filters: Optional[Any] = None,
+) -> bool:
+    """Return True when the query is clearly unrelated to restaurant discovery."""
+    if occasion and str(occasion).strip():
+        return False
+    if filters is not None:
+        if getattr(filters, "location", None) or getattr(filters, "cuisine", None) or getattr(filters, "max_cost", None) is not None or getattr(filters, "min_rating", None) is not None:
+            return False
+
+    cleaned = (query or "").strip()
+    if not cleaned:
+        return False
+
+    low = cleaned.lower()
+    if any(kw in low for kw in _DINING_KEYWORDS):
+        return False
+
+    if any(pat.search(cleaned) for pat in _OUT_OF_DOMAIN_PATTERNS):
+        return True
+
+    if re.fullmatch(r"[\d\W_]+", cleaned):
+        return True
+    if " " not in cleaned and len(cleaned) >= 4 and not re.search(r"[aeiouy]", low):
+        return True
+
+    return False
+
+
 @router.post("/recommend", response_model=RecommendationResponse)
 async def recommend_restaurants(
     payload: RecommendRequest,
     request: Request,
 ) -> RecommendationResponse:
     """Retrieve semantic evidence from ChromaDB and return up to 3 guarded recommendations."""
+    if _is_out_of_domain_query(payload.query, payload.occasion, payload.filters):
+        return RecommendationResponse(
+            status="insufficient_evidence",
+            user_query=payload.query,
+            occasion=payload.occasion,
+            recommendations=[],
+            vibe_rescue=None,
+            insufficient_evidence_reason=(
+                "That sounds interesting! I'm designed to help you discover restaurants. "
+                "Tell me your preferred cuisine, budget, location or dining occasion, "
+                "and I'll help you find the right place!"
+            ),
+        )
+
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     retriever = _get_retriever(request, settings)
     guarded_service = _get_guarded_service(request, settings)
@@ -281,6 +351,70 @@ def _detect_occasion_from_message(message: str) -> Optional[str]:
     return None
 
 
+_GREETING_GROUPS: List[tuple[re.Pattern[str], tuple[str, ...]]] = [
+    (
+        re.compile(r"^(?:hi+|hey+|hey\s+there|hi\s+there|hiya|yo)$", re.IGNORECASE),
+        (
+            "Hey there! 👋 Welcome to VibeFinder! Looking for a place to celebrate, enjoy a cozy dinner, or discover something new? Let's find a spot that matches your vibe! ✨",
+            "Hi! 😊 Glad you're here! Tell me what kind of dining experience you're craving, and we'll find a great spot.",
+            "Hey! ✨ Ready to explore some wonderful places to eat? Share your mood, occasion, or favorite cuisine whenever you're ready!",
+        ),
+    ),
+    (
+        re.compile(r"^(?:hello+|hello\s+there)$", re.IGNORECASE),
+        (
+            "Hello! 😊 So happy to have you here! Tell me what kind of dining experience you're in the mood for, and I'll help you discover the perfect place.",
+            "Hello there! 👋 Welcome to VibeFinder! Are you planning a special outing or looking for a relaxed meal today?",
+        ),
+    ),
+    (
+        re.compile(r"^(?:(?:hi+|hello+|hey+),?\s+)?good\s+morning$", re.IGNORECASE),
+        (
+            "Good morning! ☀️ Hope your day starts with something delicious! Are we planning a special outing or just exploring some lovely places to eat?",
+            "Good morning! ☕ Ready to discover a great spot for brunch, lunch, or dinner plans later? Tell me what you're in the mood for!",
+        ),
+    ),
+    (
+        re.compile(r"^(?:(?:hi+|hello+|hey+),?\s+)?good\s+afternoon$", re.IGNORECASE),
+        (
+            "Good afternoon! 🌤️ Craving a cozy lunch spot or planning tonight's dinner? Let me know what kind of vibe you're after!",
+            "Good afternoon! 😊 Looking for a great meal or a special place to unwind today?",
+        ),
+    ),
+    (
+        re.compile(r"^(?:(?:hi+|hello+|hey+),?\s+)?good\s+evening$", re.IGNORECASE),
+        (
+            "Good evening! 🌙 Looking for a warm candlelit dinner, a lively hangout, or something delicious nearby? Tell me your vibe!",
+            "Good evening! ✨ Planning a relaxing dinner or a celebration tonight? I'd love to help you find the right spot.",
+        ),
+    ),
+    (
+        re.compile(
+            r"^(?:(?:hi+|hello+|hey+|hey\s+there)[,!.\s]+)?(?:how\s+are\s+(?:you|u)(?:\s+doing)?|how(?:'s|\s+is)\s+it\s+going|what(?:'s|\s+is)\s+up)$",
+            re.IGNORECASE,
+        ),
+        (
+            "I'm doing great and ready to find you some amazing dining spots! 😄 How about you? What kind of food experience are we looking for today?",
+            "Doing wonderfully, thanks for asking! 😊 What kind of dining vibe or cuisine sounds good to you today?",
+        ),
+    ),
+]
+_greeting_turn_counter: Dict[int, int] = {}
+
+
+def _detect_greeting_reply(message: str) -> Optional[str]:
+    """Return a warm conversational reply for standalone greetings/small talk, or None."""
+    cleaned = re.sub(r"[!?.\s]+$", "", message.strip())
+    if not cleaned:
+        return None
+    for idx, (pattern, replies) in enumerate(_GREETING_GROUPS):
+        if pattern.match(cleaned):
+            turn = _greeting_turn_counter.get(idx, 0)
+            _greeting_turn_counter[idx] = turn + 1
+            return replies[turn % len(replies)]
+    return None
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat_with_vibefinder(
     payload: ChatRequest,
@@ -290,7 +424,11 @@ async def chat_with_vibefinder(
     msg = payload.message.strip()
     low = msg.lower()
 
-    if low in ("help", "hi", "hello", "hey") or any(k in low for k in _HELP_KEYWORDS):
+    greeting_reply = _detect_greeting_reply(msg)
+    if greeting_reply is not None:
+        return ChatResponse(status="greeting", reply=greeting_reply)
+
+    if low == "help" or any(k in low for k in _HELP_KEYWORDS):
         return ChatResponse(
             status="help",
             reply=(
@@ -299,6 +437,17 @@ async def chat_with_vibefinder(
                 "'best spot for a birthday celebration'. You can also use the Occasion Explorer, "
                 "Mood cards, and Filter bar on the page."
             ),
+        )
+
+    if _is_out_of_domain_query(msg):
+        return ChatResponse(
+            status="out_of_domain",
+            reply=(
+                "That sounds interesting! 😊 I'm designed to help you discover restaurants. "
+                "Tell me your preferred cuisine, budget, location or dining occasion, "
+                "and I'll help you find the right place!"
+            ),
+            recommendations=[],
         )
 
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
@@ -352,16 +501,7 @@ async def chat_with_vibefinder(
         cost_txt = f"₹{rec.cost} for two" if rec.cost is not None else "Cost N/A"
         loc_txt = rec.address or rec.location or "Location N/A"
         lines.append(f"• {rec.restaurant_name} ({rating_txt}, {cost_txt}) — {loc_txt}. {rec.match_reason}")
-        compact_recs.append(
-            {
-                "restaurant_id": rec.restaurant_id,
-                "restaurant_name": rec.restaurant_name,
-                "rating": rec.rating,
-                "cost": rec.cost,
-                "location": rec.location,
-                "address": rec.address,
-            }
-        )
+        compact_recs.append(rec.model_dump(exclude={"source_chunk_ids"}))
 
     if rec_resp.status == "fallback":
         lines.append("(Generated using deterministic dataset evidence while AI summary was unavailable.)")

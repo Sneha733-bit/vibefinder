@@ -228,3 +228,224 @@ def test_chatbot_recommend_payload_matches_api_recommend_schema() -> None:
         body = res.json()
         assert body["status"] == "ok"
         assert body["recommendations"][0]["restaurant_name"] == "Quiet Bistro"
+
+
+def test_chat_endpoint_friendly_greetings_and_restaurant_followup() -> None:
+    """Standalone greetings get warm varied replies; restaurant queries still hit retrieval."""
+    app = _make_fake_app()
+
+    with TestClient(app) as client:
+        hi_1 = client.post("/api/chat", json={"message": "Hi"})
+        hi_2 = client.post("/api/chat", json={"message": "Hey"})
+        hello = client.post("/api/chat", json={"message": "Hello!"})
+        morning = client.post("/api/chat", json={"message": "Good morning"})
+        how_are_you = client.post("/api/chat", json={"message": "How are you?"})
+
+        for res in (hi_1, hi_2, hello, morning, how_are_you):
+            assert res.status_code == 200
+            data = res.json()
+            assert data["status"] == "greeting"
+            assert data["recommendations"] == []
+            assert "Occasion Explorer" not in data["reply"]
+
+        assert hi_1.json()["reply"] != hi_2.json()["reply"]
+        assert "good morning" in morning.json()["reply"].lower()
+
+        rec_with_greeting = client.post(
+            "/api/chat",
+            json={"message": "Hi, find a quiet spot for a birthday dinner?"},
+        )
+        assert rec_with_greeting.status_code == 200
+        rec_body = rec_with_greeting.json()
+        assert rec_body["status"] == "ok"
+        assert "Quiet Bistro" in rec_body["reply"]
+        assert len(rec_body["recommendations"]) == 1
+        rec_item = rec_body["recommendations"][0]
+        assert rec_item["positive_evidence"] == "Cozy candlelit tables."
+        assert "source_chunk_ids" not in rec_item
+
+
+def test_chatbot_google_maps_url_requires_verified_address() -> None:
+    """buildGoogleMapsUrl encodes name + verified address, and returns null when address is missing."""
+    result = _run_node_chat_script(
+        """
+        const withAddr = chat.buildGoogleMapsUrl({
+          restaurant_name: "Jalsa",
+          address: "942, 21st Main Road, Banashankari"
+        });
+        const withoutAddr = chat.buildGoogleMapsUrl({
+          restaurant_name: "Mystery Place",
+          address: null,
+          location: null
+        });
+        console.log(JSON.stringify({ withAddr, withoutAddr }));
+        """
+    )
+    assert result["withAddr"].startswith(
+        "https://www.google.com/maps/search/?api=1&query=Jalsa%2C+"
+    )
+    assert "Banashankari" in result["withAddr"]
+    assert result["withoutAddr"] is None
+
+
+def test_chatbot_no_matches_found_ui_and_api_empty_result() -> None:
+    """No-matches state renders VibeFinder icon + No Matches Found card and API returns empty recs."""
+    markup = _run_node_chat_script(
+        """
+        console.log(JSON.stringify({ html: chat.buildChatNoResultsMarkup() }));
+        """
+    )["html"]
+    assert "vibefinder-logo.svg" in markup
+    assert "No Matches Found" in markup
+    assert "We couldn't find a restaurant matching your preferences right now." in markup
+    assert "Try adjusting your search to discover more options." in markup
+
+    app = create_app(settings=Settings(_env_file=None))
+
+    class _EmptyRetriever:
+        def retrieve(self, query, occasion=None, filters=None, top_k=3, overfetch_k=50, min_similarity=0.35):
+            return RetrievalResponse(status="insufficient_evidence", query_used=query, occasion=occasion, results=[])
+
+    class _EmptyGuardedService:
+        def recommend(self, user_query, occasion, retrieval_response):
+            return RecommendationResponse(
+                status="insufficient_evidence",
+                user_query=user_query,
+                occasion=occasion,
+                recommendations=[],
+                insufficient_evidence_reason="No matching restaurants found.",
+            )
+
+    app.state.retriever = _EmptyRetriever()
+    app.state.guarded_service = _EmptyGuardedService()
+
+    with TestClient(app) as client:
+        res = client.post("/api/chat", json={"message": "Martian space sushi under 10 rupees"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "insufficient_evidence"
+        assert body["recommendations"] == []
+
+        ood_chat = client.post("/api/chat", json={"message": "What is the capital of France?"})
+        assert ood_chat.status_code == 200
+        ood_body = ood_chat.json()
+        assert ood_body["status"] == "out_of_domain"
+        assert "designed to help you discover restaurants" in ood_body["reply"]
+        assert ood_body["recommendations"] == []
+
+        ood_rec = client.post("/api/recommend", json={"query": "What is the capital of France?"})
+        assert ood_rec.status_code == 200
+        ood_rec_body = ood_rec.json()
+        assert ood_rec_body["recommendations"] == []
+        assert ood_rec_body["vibe_rescue"] is None
+
+
+def test_vibe_rescue_deduplicates_strips_chunk_ids_and_hides_when_empty() -> None:
+    """build_vibe_rescue removes duplicate restaurants, strips [chunk_id], and sets triggered=False when empty."""
+    from app.services.guardrails import build_vibe_rescue
+
+    dup1 = RestaurantRetrievalResult(
+        restaurant_id="r1",
+        restaurant_name="Same Cafe",
+        location="Indiranagar",
+        best_similarity=0.30,
+        matched_chunk_count=1,
+        has_sufficient_evidence=True,
+        review_chunks=[
+            RetrievedChunk(
+                chunk_id="daa966e9e56f87c",
+                chunk_type="review_evidence",
+                document="Warm lighting and great coffee.",
+                sentiment_bucket="positive",
+                cosine_distance=0.70,
+                cosine_similarity=0.30,
+            )
+        ],
+    )
+    dup2 = dup1.model_copy(update={"restaurant_id": "r2", "best_similarity": 0.25})
+    rescue = build_vibe_rescue(
+        RetrievalResponse(status="low_similarity", query_used="quiet cafe", results=[dup1, dup2]),
+        reason="Partial match.",
+    )
+    assert rescue.triggered is True
+    assert len(rescue.alternatives) == 1
+    assert rescue.alternatives[0].positive_evidence == "Warm lighting and great coffee."
+    assert "[daa966e9e56f87c]" not in (rescue.alternatives[0].positive_evidence or "")
+
+    empty_rescue = build_vibe_rescue(
+        RetrievalResponse(status="no_results", query_used="quiet cafe", results=[]),
+        reason="No matches.",
+    )
+    assert empty_rescue.triggered is False
+    assert empty_rescue.alternatives == []
+
+
+def test_branch_dedup_mojibake_repair_and_summary_truncation() -> None:
+    """Duplicate branches are collapsed, different branches kept, mojibake/IDs cleaned, and long text summarized."""
+    from app.services.guardrails import (
+        GuardedRecommendationService,
+        build_deterministic_fallback,
+        fix_mojibake,
+        sanitize_user_facing_text,
+    )
+
+    assert fix_mojibake("CafÃ© â€™s special â‚¹500") in (
+        "Café 's special ₹500",
+        "Café ’s special ₹500",
+    )
+    cleaned = sanitize_user_facing_text("[1f0d433ceb1bb165] Great cafÃ© ambiance â€™til late!")
+    assert cleaned in ("Great café ambiance 'til late!", "Great café ambiance ’til late!")
+    assert "[1f0d433ceb1bb165]" not in cleaned
+
+    b1 = RestaurantRetrievalResult(
+        restaurant_id="r_a1",
+        restaurant_name="Onesta",
+        location="Koramangala",
+        best_similarity=0.85,
+        matched_chunk_count=1,
+        has_sufficient_evidence=True,
+        review_chunks=[
+            RetrievedChunk(
+                chunk_id="1f0d433ceb1bb165",
+                chunk_type="review_evidence",
+                document="[1f0d433ceb1bb165] Great pizza and cosy seating.",
+                sentiment_bucket="positive",
+                cosine_distance=0.15,
+                cosine_similarity=0.85,
+            )
+        ],
+    )
+    b1_dup = b1.model_copy(update={"restaurant_id": "r_a2", "best_similarity": 0.80})
+    b2_diff_branch = b1.model_copy(
+        update={"restaurant_id": "r_b1", "location": "Indiranagar", "best_similarity": 0.78}
+    )
+
+    fallback = build_deterministic_fallback(
+        user_query="cozy pizza",
+        occasion=None,
+        retrieval_response=RetrievalResponse(
+            status="ok",
+            query_used="cozy pizza",
+            results=[b1, b1_dup, b2_diff_branch],
+        ),
+        error_message="Fallback",
+    )
+    assert [(r.restaurant_name, r.location) for r in fallback.recommendations] == [
+        ("Onesta", "Koramangala"),
+        ("Onesta", "Indiranagar"),
+    ]
+    assert "[1f0d433ceb1bb165]" not in fallback.recommendations[0].positive_evidence
+
+    fe = _run_node_chat_script(
+        """
+        const cleaned = chat.cleanEvidenceText("[1f0d433ceb1bb165] Cozy â€™tis ₹500");
+        const longSummary = chat.summarizeEvidenceText("word ".repeat(60), 120);
+        console.log(JSON.stringify({ cleaned, longSummary }));
+        """
+    )
+    assert fe["cleaned"] == "Cozy 'tis ₹500"
+    assert len(fe["longSummary"]) <= 122 and fe["longSummary"].endswith("…")
+
+    html = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "No Perfect Match Found" in html
+    assert "We couldn't find a restaurant that closely matches your preferences." in html

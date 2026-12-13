@@ -70,6 +70,54 @@ _PROHIBITED_CLAIM_PATTERNS: Tuple[re.Pattern[str], ...] = (
 )
 
 
+_MOJIBAKE_REPLACEMENTS: Tuple[Tuple[str, str], ...] = (
+    ("â€™", "'"),
+    ("â€˜", "'"),
+    ("â€œ", '"'),
+    ("â€\x9d", '"'),
+    ("â€“", "–"),
+    ("â€”", "—"),
+    ("â€¦", "…"),
+    ("â‚¹", "₹"),
+    ("Ã©", "é"),
+    ("Ã¨", "è"),
+    ("Ã¡", "á"),
+    ("Ã±", "ñ"),
+    ("Ã¼", "ü"),
+    ("Ã¶", "ö"),
+    ("Â ", " "),
+    ("Â", ""),
+)
+
+
+def fix_mojibake(text: Optional[str]) -> Optional[str]:
+    """Repair common UTF-8/cp1252/Latin-1 mojibake sequences without altering valid UTF-8."""
+    if text is None:
+        return None
+    s = str(text)
+    if any(marker in s for marker in ("Ã", "â€", "â‚", "Â")):
+        for enc in ("cp1252", "latin-1"):
+            try:
+                s = s.encode(enc).decode("utf-8")
+                break
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                continue
+    for bad, good in _MOJIBAKE_REPLACEMENTS:
+        if bad in s:
+            s = s.replace(bad, good)
+    return s
+
+
+def sanitize_user_facing_text(text: Optional[str]) -> Optional[str]:
+    """Strip internal chunk IDs, repair mojibake, and remove prohibited claims."""
+    cleaned = sanitize_prohibited_claims(text)
+    if cleaned is None:
+        return None
+    cleaned = re.sub(r"\s*\[[0-9a-zA-Z_-]{6,64}\]\s*", " ", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return fix_mojibake(cleaned)
+
+
 def sanitize_prohibited_claims(text: Optional[str]) -> Optional[str]:
     """Strip unsupported live-availability, booking, or perfection claims."""
     if text is None:
@@ -102,19 +150,19 @@ def _summarize_chunks_by_sentiment(
 
     for ch in review_chunks:
         all_ids.append(ch.chunk_id)
-        doc = (ch.document or "").replace("Customer Reviews:\n", "").strip()
+        doc = fix_mojibake((ch.document or "").replace("Customer Reviews:\n", "").strip()) or ""
         snippet = doc[:240] + ("..." if len(doc) > 240 else "")
         bucket = (ch.sentiment_bucket or "").lower()
         if "negative" in bucket:
-            neg_snippets.append(f"[{ch.chunk_id}] {snippet}")
+            neg_snippets.append(snippet)
         if "positive" in bucket:
-            pos_snippets.append(f"[{ch.chunk_id}] {snippet}")
+            pos_snippets.append(snippet)
         if not bucket or bucket in ("unknown", "mixed"):
             low = doc.lower()
             if any(kw in low for theme in NEGATIVE_THEMES for kw in THEME_KEYWORDS[theme]):
-                neg_snippets.append(f"[{ch.chunk_id}] {snippet}")
+                neg_snippets.append(snippet)
             else:
-                pos_snippets.append(f"[{ch.chunk_id}] {snippet}")
+                pos_snippets.append(snippet)
 
     return pos_snippets, neg_snippets, list(dict.fromkeys(all_ids))
 
@@ -325,15 +373,25 @@ def select_hidden_gem(
 def build_vibe_rescue(
     retrieval_response: RetrievalResponse,
     reason: str,
-    min_alternative_similarity: float = 0.15,
+    min_alternative_similarity: float = 0.22,
 ) -> VibeRescueResponse:
     """Feature E: Return closest evidence-supported alternatives when strong matches fail."""
     alternatives: List[VibeRescueAlternative] = []
-    for c in retrieval_response.results[:3]:
+    seen_keys: set[tuple[str, str]] = set()
+    for c in retrieval_response.results:
+        if len(alternatives) >= 3:
+            break
         if c.best_similarity < min_alternative_similarity:
             continue
         if not c.profile_chunks and not c.review_chunks:
             continue
+        dedup_key = (
+            (c.restaurant_name or "").strip().lower(),
+            (c.location or "").strip().lower(),
+        )
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
 
         pos_snips, neg_snips, chunk_ids = _summarize_chunks_by_sentiment(c.review_chunks)
         if not chunk_ids:
@@ -360,8 +418,8 @@ def build_vibe_rescue(
                         else "does not strongly satisfy all requested vibe/filter constraints."
                     )
                 ),
-                positive_evidence=pos_snips[0] if pos_snips else None,
-                negative_evidence=neg_snips[0] if neg_snips else None,
+                positive_evidence=sanitize_user_facing_text(pos_snips[0]) if pos_snips else None,
+                negative_evidence=sanitize_user_facing_text(neg_snips[0]) if neg_snips else None,
                 source_chunk_ids=chunk_ids[:3],
             )
         )
@@ -371,7 +429,7 @@ def build_vibe_rescue(
         "or describing your desired experience in broader terms."
     )
     return VibeRescueResponse(
-        triggered=True,
+        triggered=bool(alternatives),
         reason=reason,
         suggested_relaxation=relaxation,
         alternatives=alternatives,
@@ -407,7 +465,17 @@ def build_deterministic_fallback(
         )
 
     recs: List[RestaurantRecommendation] = []
-    for c in strong_candidates[:3]:
+    seen_branch_keys: set[tuple[str, str]] = set()
+    for c in strong_candidates:
+        if len(recs) >= 3:
+            break
+        branch_key = (
+            (c.restaurant_name or "").strip().lower(),
+            (c.location or c.address or "").strip().lower(),
+        )
+        if branch_key in seen_branch_keys:
+            continue
+        seen_branch_keys.add(branch_key)
         pos_snips, neg_snips, chunk_ids = _summarize_chunks_by_sentiment(c.review_chunks)
         if not chunk_ids:
             chunk_ids = [ch.chunk_id for ch in c.profile_chunks[:2]]
@@ -418,30 +486,30 @@ def build_deterministic_fallback(
 
         rec = RestaurantRecommendation(
             restaurant_id=c.restaurant_id,
-            restaurant_name=c.restaurant_name,
+            restaurant_name=fix_mojibake(c.restaurant_name) or c.restaurant_name,
             rating=c.rating,
             cost=c.cost,
-            cuisine=c.cuisine,
-            location=c.location,
-            address=c.address,
-            listed_in_city=c.listed_in_city,
+            cuisine=fix_mojibake(c.cuisine),
+            location=fix_mojibake(c.location),
+            address=fix_mojibake(c.address),
+            listed_in_city=fix_mojibake(c.listed_in_city),
             latitude=c.latitude,
             longitude=c.longitude,
-            match_reason=(
+            match_reason=sanitize_user_facing_text(
                 f"Ranked via semantic retrieval (cosine similarity {c.best_similarity:.2f}) "
                 "using retrieved profile and customer review evidence."
-            ),
-            positive_evidence=(
+            ) or "",
+            positive_evidence=sanitize_user_facing_text(
                 pos_snips[0]
                 if pos_snips
                 else "Profile metadata matched query; no positive review excerpts retrieved."
-            ),
-            negative_evidence=(
+            ) or "",
+            negative_evidence=sanitize_user_facing_text(
                 neg_snips[0]
                 if neg_snips
                 else "No negative review signals found in retrieved review sample."
             ),
-            occasion_suitability=emo.explanation,
+            occasion_suitability=sanitize_user_facing_text(emo.explanation) or "",
             evidence_confidence=confidence,
             source_chunk_ids=chunk_ids[:4],
             emotion_occasion=emo,
@@ -536,6 +604,7 @@ class GuardedRecommendationService:
         # Gate 3: Independent deterministic validation & enrichment of Groq output
         validated_recs: List[RestaurantRecommendation] = []
         seen_ids: set[str] = set()
+        seen_branch_keys: set[tuple[str, str]] = set()
         warnings: List[str] = []
 
         for item in raw_resp.recommendations:
@@ -547,6 +616,13 @@ class GuardedRecommendationService:
                 continue
 
             source = candidate_map[item.restaurant_id]
+            branch_key = (
+                (source.restaurant_name or "").strip().lower(),
+                (source.location or source.address or "").strip().lower(),
+            )
+            if branch_key in seen_branch_keys:
+                warnings.append(f"Rejected duplicate branch '{source.restaurant_name}' ({source.location or 'N/A'}).")
+                continue
             allowed_chunks = {ch.chunk_id for ch in [*source.profile_chunks, *source.review_chunks]}
             valid_chunks = [cid for cid in item.source_chunk_ids if cid in allowed_chunks]
             if not valid_chunks:
@@ -561,31 +637,32 @@ class GuardedRecommendationService:
                 continue
 
             seen_ids.add(source.restaurant_id)
+            seen_branch_keys.add(branch_key)
 
             emo = build_emotion_occasion_signal(clean_query, clean_occasion, source)
             truth = build_vibe_truth_report(clean_query, source)
 
             # Enforce negative evidence visibility if negative chunks exist
-            neg_ev = sanitize_prohibited_claims(item.negative_evidence)
+            neg_ev = sanitize_user_facing_text(item.negative_evidence)
             if truth.negative_signals and not neg_ev:
-                neg_ev = truth.negative_signals[0]
+                neg_ev = sanitize_user_facing_text(truth.negative_signals[0])
                 warnings.append(f"Attached omitted negative review evidence for '{source.restaurant_id}'.")
 
             rec = RestaurantRecommendation(
                 restaurant_id=source.restaurant_id,
-                restaurant_name=source.restaurant_name,
+                restaurant_name=fix_mojibake(source.restaurant_name) or source.restaurant_name,
                 rating=source.rating,
                 cost=source.cost,
-                cuisine=source.cuisine,
-                location=source.location,
-                address=source.address,
-                listed_in_city=source.listed_in_city,
+                cuisine=fix_mojibake(source.cuisine),
+                location=fix_mojibake(source.location),
+                address=fix_mojibake(source.address),
+                listed_in_city=fix_mojibake(source.listed_in_city),
                 latitude=source.latitude,
                 longitude=source.longitude,
-                match_reason=sanitize_prohibited_claims(item.match_reason) or "",
-                positive_evidence=sanitize_prohibited_claims(item.positive_evidence) or "",
+                match_reason=sanitize_user_facing_text(item.match_reason) or "",
+                positive_evidence=sanitize_user_facing_text(item.positive_evidence) or "",
                 negative_evidence=neg_ev,
-                occasion_suitability=sanitize_prohibited_claims(item.occasion_suitability) or emo.explanation,
+                occasion_suitability=sanitize_user_facing_text(item.occasion_suitability) or emo.explanation,
                 evidence_confidence=item.evidence_confidence,
                 source_chunk_ids=valid_chunks,
                 emotion_occasion=emo,
