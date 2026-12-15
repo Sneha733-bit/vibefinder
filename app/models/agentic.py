@@ -15,6 +15,7 @@ class AgenticRecommendRequest(BaseModel):
     filters: Optional[RetrievalFilters] = None
     top_k: int = Field(default=3, ge=1, le=5)
     priorities: Optional[Dict[str, float]] = None
+    language: str = Field(default="en", max_length=16)
 
 
 class ExecutionStepState(BaseModel):
@@ -32,6 +33,8 @@ class CoordinatorPlan(BaseModel):
     """Execution plan created by Agent 1 (Coordinator Agent)."""
 
     user_query: str
+    retrieval_query: str = ""
+    language: str = "en"
     mood: Optional[str] = None
     occasion: Optional[str] = None
     cuisine: Optional[str] = None
@@ -148,6 +151,7 @@ class AgenticRecommendResponse(BaseModel):
 
     status: Literal["success", "no_matches", "out_of_domain", "greeting", "error"]
     agentic_mode: bool = True
+    language: str = "en"
     message: Optional[str] = None
     restaurants: List[AgenticRestaurantResult] = Field(default_factory=list)
     agent_summary: Dict[str, Any] = Field(default_factory=dict)

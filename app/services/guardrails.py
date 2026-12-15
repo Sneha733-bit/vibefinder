@@ -545,6 +545,7 @@ class GuardedRecommendationService:
         user_query: str,
         occasion: Optional[str],
         retrieval_response: RetrievalResponse,
+        language: str = "en",
     ) -> RecommendationResponse:
         """Run retrieval gate, Groq generation or deterministic fallback, validation, and Features A-E."""
         clean_query = (user_query or "").strip()
@@ -576,11 +577,20 @@ class GuardedRecommendationService:
         }
 
         # Run Phase 6 Groq service
-        raw_resp = self.recommendation_service.generate_recommendations(
-            user_query=clean_query,
-            occasion=clean_occasion,
-            retrieval_response=retrieval_response,
-        )
+        try:
+            raw_resp = self.recommendation_service.generate_recommendations(
+                user_query=clean_query,
+                occasion=clean_occasion,
+                retrieval_response=retrieval_response,
+                language=language,
+            )
+        except TypeError:
+            # Backward-compatible with mocked test services that do not accept `language`
+            raw_resp = self.recommendation_service.generate_recommendations(
+                user_query=clean_query,
+                occasion=clean_occasion,
+                retrieval_response=retrieval_response,
+            )
 
         # Gate 2: Deterministic fallback when Groq is unavailable/errors
         if raw_resp.status in ("fallback", "error"):

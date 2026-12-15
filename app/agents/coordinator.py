@@ -5,8 +5,16 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
+from app.config import Settings
 from app.models.agentic import CoordinatorPlan
 from app.models.recommendation import VALID_OCCASIONS
+from app.services.i18n import (
+    contains_multilingual_dining_intent,
+    is_multilingual_greeting,
+    msg_t,
+    normalize_language,
+    translate_query_to_english_for_retrieval,
+)
 from app.services.retrieval_service import RetrievalFilters
 
 DEFAULT_SCORING_WEIGHTS: Dict[str, float] = {
@@ -84,7 +92,10 @@ class CoordinatorAgent:
         occasion: Optional[str] = None,
         filters: Optional[RetrievalFilters] = None,
         priorities: Optional[Dict[str, float]] = None,
+        language: Optional[str] = None,
+        settings: Optional[Settings] = None,
     ) -> CoordinatorPlan:
+        lang = normalize_language(language)
         clean_query = (query or "").strip()
         low = clean_query.lower()
 
@@ -101,26 +112,28 @@ class CoordinatorAgent:
             )
         )
 
-        if not has_structured_filters and clean_query and _GREETING_RE.match(clean_query):
+        if not has_structured_filters and clean_query and (_GREETING_RE.match(clean_query) or is_multilingual_greeting(clean_query)):
             return CoordinatorPlan(
                 user_query=clean_query,
+                language=lang,
                 is_greeting=True,
-                greeting_reply=(
-                    "Hey there! 👋 Welcome to VibeFinder! Tell me what kind of food, "
-                    "mood, budget, or occasion you have in mind, and our review "
-                    "intelligence agents will find the best spots for you."
-                ),
+                greeting_reply=msg_t(lang, "greeting"),
             )
 
-        if not has_structured_filters and clean_query and not any(kw in low for kw in _DINING_KEYWORDS):
+        has_dining_intent = any(kw in low for kw in _DINING_KEYWORDS) or contains_multilingual_dining_intent(clean_query)
+        if not has_structured_filters and clean_query and not has_dining_intent:
             is_ood = any(p.search(clean_query) for p in _OUT_OF_DOMAIN_PATTERNS) or bool(
                 re.fullmatch(r"[\d\W_]+", clean_query)
             ) or (" " not in clean_query and len(clean_query) >= 4 and not re.search(r"[aeiouy]", low))
             if is_ood:
                 return CoordinatorPlan(
                     user_query=clean_query,
+                    language=lang,
                     is_out_of_domain=True,
                 )
+
+        retrieval_query = translate_query_to_english_for_retrieval(clean_query, lang, settings=settings)
+        r_low = retrieval_query.lower()
 
         detected_occasion = occasion.strip() if occasion and occasion.strip() else None
         if not detected_occasion:
@@ -165,25 +178,27 @@ class CoordinatorAgent:
                 if key in priorities:
                     weights[key] = float(priorities[key])
         else:
-            if any(k in low for k in ("taste", "food", "delicious", "dish", "cuisine", "menu")):
+            if any(k in r_low for k in ("taste", "food", "delicious", "dish", "cuisine", "menu")):
                 weights["food"] += 0.12
-            if any(k in low for k in ("ambience", "ambiance", "cozy", "romantic", "rooftop", "quiet", "interior")):
+            if any(k in r_low for k in ("ambience", "ambiance", "cozy", "romantic", "rooftop", "quiet", "interior", "beautiful")):
                 weights["ambience"] += 0.12
-            if any(k in low for k in ("service", "staff", "wait", "hospitality", "friendly")):
+            if any(k in r_low for k in ("service", "staff", "wait", "hospitality", "friendly")):
                 weights["service"] += 0.12
-            if any(k in low for k in ("value", "budget", "cheap", "affordable", "price", "cost", "worth")):
+            if any(k in r_low for k in ("value", "budget", "cheap", "affordable", "price", "cost", "worth")):
                 weights["value"] += 0.12
 
         return CoordinatorPlan(
             user_query=clean_query,
+            retrieval_query=retrieval_query,
+            language=lang,
             mood=detected_mood,
             occasion=detected_occasion,
             cuisine=detected_cuisine,
             location=filters.location if filters else None,
             max_cost=detected_max_cost,
             min_rating=filters.min_rating if filters else None,
-            preferred_experience=detected_mood or detected_occasion or clean_query or None,
+            preferred_experience=detected_mood or detected_occasion or retrieval_query or clean_query or None,
             relevant_aspects=["food", "ambience", "service", "cleanliness", "value"],
             scoring_weights=_normalize_weights(weights),
-            is_comparison_query=bool(_COMPARISON_RE.search(clean_query)),
+            is_comparison_query=bool(_COMPARISON_RE.search(r_low) or _COMPARISON_RE.search(clean_query)),
         )

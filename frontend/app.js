@@ -5,9 +5,102 @@ const state = {
   selectedOccasion: null,
   lastRecommendations: [],
   lastData: null,
+  lastPayload: null,
   userCoords: null,
   availableCuisines: [],
+  language: "en",
 };
+
+const LANG_STORAGE_KEY = "vibefinder_language";
+
+function getI18nApi() {
+  if (typeof window !== "undefined" && window.VibeFinderI18n) {
+    return window.VibeFinderI18n;
+  }
+  if (typeof require !== "undefined") {
+    try {
+      return require("./i18n.js");
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function getI18nText(key, langOverride) {
+  const api = getI18nApi();
+  const lang = langOverride || state.language || "en";
+  return api ? api.t(lang, key) : key;
+}
+
+function applyLanguage(lang, persist = true) {
+  const api = getI18nApi();
+  const normalized = api ? api.normalizeLanguage(lang) : "en";
+  state.language = normalized;
+
+  if (persist && typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  if (typeof document === "undefined") return normalized;
+
+  document.documentElement.lang = normalized;
+  const select = document.getElementById("languageSelect");
+  if (select && select.value !== normalized) {
+    select.value = normalized;
+  }
+
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    const key = node.getAttribute("data-i18n");
+    if (!key) return;
+    const translated = getI18nText(key, normalized);
+    if (key === "mood_title" && translated.includes("Mood")) {
+      node.innerHTML = translated.replace("Mood", '<span class="text-amber">Mood</span>');
+    } else {
+      node.textContent = translated;
+    }
+  });
+
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
+    const key = node.getAttribute("data-i18n-placeholder");
+    if (key) node.setAttribute("placeholder", getI18nText(key, normalized));
+  });
+
+  if (el.chatbotToggleBtn) {
+    const tip = getI18nText("chat_tooltip", normalized);
+    el.chatbotToggleBtn.setAttribute("data-tooltip", tip);
+    el.chatbotToggleBtn.setAttribute("title", tip);
+    el.chatbotToggleBtn.setAttribute("aria-label", tip);
+  }
+
+  if (state.lastData && state.lastPayload) {
+    renderResults(state.lastData, state.lastPayload);
+  }
+  return normalized;
+}
+
+function initLanguage() {
+  let saved = "en";
+  if (typeof localStorage !== "undefined") {
+    try {
+      saved = localStorage.getItem(LANG_STORAGE_KEY) || "en";
+    } catch {
+      saved = "en";
+    }
+  }
+  applyLanguage(saved, false);
+
+  const select = document.getElementById("languageSelect");
+  if (select) {
+    select.addEventListener("change", (e) => {
+      applyLanguage(e.target.value, true);
+    });
+  }
+}
 
 function formatLocationDisplay(item) {
   if (item.address && String(item.address).trim()) {
@@ -446,14 +539,14 @@ function renderRecommendations(data) {
               <p style="margin:0; font-size:0.92rem;">${escapeHtml(rec.match_reason)}</p>
 
               <div class="evidence-box evidence-pos">
-                <strong>Positive Review Evidence</strong>
+                <strong>${escapeHtml(getI18nText("card_pos_evidence"))}</strong>
                 ${escapeHtml(summarizeEvidenceText(rec.positive_evidence) || "Not enough review evidence available yet.")}
               </div>
 
               ${
                 rec.negative_evidence
                   ? `<div class="evidence-box evidence-neg">
-                      <strong>Negative / Caution Evidence</strong>
+                      <strong>${escapeHtml(getI18nText("card_neg_evidence"))}</strong>
                       ${escapeHtml(summarizeEvidenceText(rec.negative_evidence))}
                     </div>`
                   : ""
@@ -462,7 +555,7 @@ function renderRecommendations(data) {
               <div class="rec-footer">
                 <div class="card-actions-row">
                   <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-maps">
-                    View on Google Maps
+                    ${escapeHtml(getI18nText("card_maps"))}
                   </a>
                   ${
                     dirsUrl
@@ -594,11 +687,13 @@ function buildSearchPayload() {
     occasion: state.selectedOccasion,
     filters: Object.keys(filters).length > 0 ? filters : null,
     top_k: 3,
+    language: state.language || "en",
   };
 }
 
 async function runSearch() {
   const payload = buildSearchPayload();
+  state.lastPayload = payload;
   if (!payload.query && !payload.occasion) {
     el.errorMessage.textContent = "Please enter a dining vibe description or select an occasion.";
     el.errorBanner.classList.remove("hidden");
@@ -830,6 +925,7 @@ function buildChatRecommendPayload(st) {
     occasion: st.occasion || null,
     filters: Object.keys(filters).length > 0 ? filters : null,
     top_k: 3,
+    language: state.language || "en",
   };
 }
 
@@ -1021,17 +1117,18 @@ function renderChatQuickReplies(options, onSelect) {
   });
 }
 
-function buildChatNoResultsMarkup() {
+function buildChatNoResultsMarkup(langOverride) {
+  const safeText = (k) => String(getI18nText(k, langOverride)).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   return `
     <div class="chat-no-results-card" role="status" aria-live="polite">
       <div class="chat-no-results-icon-wrap">
         <img src="/static/assets/vibefinder-logo.svg?v=2" alt="VibeFinder" class="chat-no-results-icon" />
       </div>
-      <strong class="chat-no-results-title">No Matches Found</strong>
+      <strong class="chat-no-results-title">${safeText("chat_no_matches_title")}</strong>
       <p class="chat-no-results-body">
-        We couldn't find a restaurant matching your preferences right now. Try changing your cuisine, budget, location or dining experience. Let's find another place for you!
+        ${safeText("chat_no_matches_body")}
       </p>
-      <p class="chat-no-results-hint">Try adjusting your search to discover more options.</p>
+      <p class="chat-no-results-hint">${safeText("chat_no_matches_hint")}</p>
     </div>
   `;
 }
@@ -1245,7 +1342,7 @@ function initChatbot() {
       const res = await fetch(`${API_BASE}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg }),
+        body: JSON.stringify({ message: msg, language: state.language || "en" }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -1403,7 +1500,7 @@ function initAgenticIntelligence() {
       const res = await fetch(`${API_BASE}/api/agentic/recommend`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, top_k: 3 }),
+        body: JSON.stringify({ query, top_k: 3, language: state.language || "en" }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -1423,6 +1520,7 @@ function initAgenticIntelligence() {
 
 if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", () => {
+    initLanguage();
     initScrollEffects();
     initNavigation();
     initInteractions();
@@ -1446,5 +1544,7 @@ if (typeof module !== "undefined" && module.exports) {
     processChatChoice,
     buildChatRecommendPayload,
     buildChatNoResultsMarkup,
+    applyLanguage,
+    getI18nText,
   };
 }

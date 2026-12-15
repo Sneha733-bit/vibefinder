@@ -10,6 +10,7 @@ from app.models.agentic import (
     ExtractedRestaurantEvidence,
     VerifiedRestaurantEvidence,
 )
+from app.services.i18n import msg_t
 
 
 def _norm(text: str) -> str:
@@ -25,6 +26,7 @@ class EvidenceVerificationAgent:
         self,
         restaurant: ExtractedRestaurantEvidence,
         aspect_results: Dict[str, AspectAnalysisResult],
+        language: str = "en",
     ) -> VerifiedRestaurantEvidence:
         chunk_map = {item.chunk_id: item for item in restaurant.evidence_items}
         review_texts = [
@@ -123,7 +125,7 @@ class EvidenceVerificationAgent:
                 has_contradictions=False,
                 rejected_claims=rejected_claims,
                 missing_fields=missing_fields,
-                verification_note="Insufficient evidence: no verified customer review excerpts retrieved.",
+                verification_note=msg_t(language, "ver_none"),
             )
 
         chunk_factor = min(1.0, 0.35 + 0.15 * len(verified_chunk_ids))
@@ -144,8 +146,8 @@ class EvidenceVerificationAgent:
             verified_negative_evidence=verified_neg[:2],
             verified_chunk_ids=sorted(verified_chunk_ids),
             verification_note=(
-                "Evidence verified with conflicting review signals."
+                msg_t(language, "ver_conflict")
                 if has_contradictions
-                else "Evidence verified against retrieved restaurant reviews."
+                else msg_t(language, "ver_ok")
             ),
         )

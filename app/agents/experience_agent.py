@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from app.models.agentic import AspectAnalysisResult, ExtractedRestaurantEvidence
+from app.services.i18n import msg_t
 
 _AMBIENCE_POS = (
     "ambience", "ambiance", "cozy", "cosy", "peaceful", "quiet", "calm",
@@ -43,7 +44,7 @@ class ExperienceIntelligenceAgent:
 
     name = "Experience Intelligence Agent"
 
-    def analyze(self, restaurant: ExtractedRestaurantEvidence) -> AspectAnalysisResult:
+    def analyze(self, restaurant: ExtractedRestaurantEvidence, language: str = "en") -> AspectAnalysisResult:
         pos_hits: List[str] = []
         neg_hits: List[str] = []
         chunk_ids: List[str] = []
@@ -89,7 +90,7 @@ class ExperienceIntelligenceAgent:
                 sub_scores={"ambience": None, "service": None, "cleanliness": None},
                 positive_evidence=[],
                 negative_evidence=[],
-                overall_assessment="Insufficient evidence",
+                overall_assessment=msg_t(language, "insufficient_evidence"),
                 confidence=0.0,
                 has_sufficient_evidence=False,
                 source_chunk_ids=[],
@@ -100,16 +101,16 @@ class ExperienceIntelligenceAgent:
 
         parts: List[str] = []
         if amb_score is not None:
-            parts.append("pleasant ambience" if amb_score >= 3.5 else "mixed/noisy ambience")
+            parts.append(msg_t(language, "exp_pleasant") if amb_score >= 3.5 else msg_t(language, "exp_mixed_amb"))
         if srv_score is not None:
-            parts.append("attentive service" if srv_score >= 3.5 else "service/wait-time cautions")
+            parts.append(msg_t(language, "exp_good_srv") if srv_score >= 3.5 else msg_t(language, "exp_caution_srv"))
         if cln_score is not None:
-            parts.append("clean setting" if cln_score >= 3.5 else "cleanliness concerns")
+            parts.append(msg_t(language, "exp_clean") if cln_score >= 3.5 else msg_t(language, "exp_dirty"))
 
         assessment = (
-            f"Review evidence highlights {', '.join(parts)}."
+            msg_t(language, "exp_summary", parts=", ".join(parts))
             if parts
-            else "Experience evidence found in customer reviews."
+            else msg_t(language, "exp_summary", parts=msg_t(language, "exp_pleasant"))
         )
 
         return AspectAnalysisResult(

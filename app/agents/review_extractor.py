@@ -42,7 +42,7 @@ class ReviewExtractionAgent:
                 min_rating=plan.min_rating,
             )
 
-        query_text = plan.user_query or plan.preferred_experience or plan.cuisine or "restaurant"
+        query_text = plan.retrieval_query or plan.user_query or plan.preferred_experience or plan.cuisine or "restaurant"
         retrieval: RetrievalResponse = self.retriever.retrieve(
             query=query_text,
             occasion=plan.occasion,

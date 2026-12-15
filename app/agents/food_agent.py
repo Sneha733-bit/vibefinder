@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import List, Tuple
 
 from app.models.agentic import AspectAnalysisResult, ExtractedRestaurantEvidence
+from app.services.i18n import msg_t
 
 _FOOD_POS: Tuple[str, ...] = (
     "delicious", "tasty", "flavorful", "flavourful", "fresh", "authentic",
@@ -26,7 +27,7 @@ class FoodIntelligenceAgent:
 
     name = "Food Intelligence Agent"
 
-    def analyze(self, restaurant: ExtractedRestaurantEvidence) -> AspectAnalysisResult:
+    def analyze(self, restaurant: ExtractedRestaurantEvidence, language: str = "en") -> AspectAnalysisResult:
         pos_hits: List[str] = []
         neg_hits: List[str] = []
         chunk_ids: List[str] = []
@@ -58,7 +59,7 @@ class FoodIntelligenceAgent:
                 aspect_score=None,
                 positive_evidence=[],
                 negative_evidence=[],
-                overall_assessment="Insufficient evidence",
+                overall_assessment=msg_t(language, "insufficient_evidence"),
                 confidence=0.0,
                 has_sufficient_evidence=False,
                 source_chunk_ids=[],
@@ -69,11 +70,11 @@ class FoodIntelligenceAgent:
         confidence = round(min(1.0, 0.35 + 0.15 * len(set(chunk_ids))), 2)
 
         if neg_signals == 0:
-            assessment = "Customer reviews consistently praise food taste, freshness, and quality."
+            assessment = msg_t(language, "food_pos")
         elif pos_signals > neg_signals:
-            assessment = "Mostly positive food feedback with minor quality or portion cautions."
+            assessment = msg_t(language, "food_mixed")
         else:
-            assessment = "Mixed to negative food feedback reported in customer reviews."
+            assessment = msg_t(language, "food_neg")
 
         return AspectAnalysisResult(
             restaurant_id=restaurant.restaurant_id,

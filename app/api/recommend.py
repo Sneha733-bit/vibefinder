@@ -12,6 +12,13 @@ from pydantic import BaseModel, Field
 from app.config import Settings, get_settings
 from app.models.recommendation import VALID_OCCASIONS, RecommendationResponse
 from app.services.guardrails import GuardedRecommendationService
+from app.services.i18n import (
+    contains_multilingual_dining_intent,
+    is_multilingual_greeting,
+    msg_t,
+    normalize_language,
+    translate_query_to_english_for_retrieval,
+)
 from app.services.retrieval_service import (
     CollectionNotFoundError,
     FilterValidationError,
@@ -31,6 +38,7 @@ class RecommendRequest(BaseModel):
     occasion: Optional[str] = Field(default=None, max_length=100)
     filters: Optional[RetrievalFilters] = None
     top_k: int = Field(default=3, ge=1, le=5)
+    language: str = Field(default="en", max_length=16)
 
 
 class FiltersResponse(BaseModel):
@@ -46,6 +54,7 @@ class ChatRequest(BaseModel):
     """Request payload for POST /api/chat."""
 
     message: str = Field(..., min_length=1, max_length=500)
+    language: str = Field(default="en", max_length=16)
 
 
 class ChatResponse(BaseModel):
@@ -53,6 +62,7 @@ class ChatResponse(BaseModel):
 
     reply: str
     status: str = "ok"
+    language: str = "en"
     recommendations: List[Dict[str, Any]] = Field(default_factory=list)
 
 
@@ -254,7 +264,7 @@ def _is_out_of_domain_query(
         return False
 
     low = cleaned.lower()
-    if any(kw in low for kw in _DINING_KEYWORDS):
+    if any(kw in low for kw in _DINING_KEYWORDS) or contains_multilingual_dining_intent(cleaned):
         return False
 
     if any(pat.search(cleaned) for pat in _OUT_OF_DOMAIN_PATTERNS):
@@ -274,6 +284,7 @@ async def recommend_restaurants(
     request: Request,
 ) -> RecommendationResponse:
     """Retrieve semantic evidence from ChromaDB and return up to 3 guarded recommendations."""
+    lang = normalize_language(payload.language)
     if _is_out_of_domain_query(payload.query, payload.occasion, payload.filters):
         return RecommendationResponse(
             status="insufficient_evidence",
@@ -281,20 +292,17 @@ async def recommend_restaurants(
             occasion=payload.occasion,
             recommendations=[],
             vibe_rescue=None,
-            insufficient_evidence_reason=(
-                "That sounds interesting! I'm designed to help you discover restaurants. "
-                "Tell me your preferred cuisine, budget, location or dining occasion, "
-                "and I'll help you find the right place!"
-            ),
+            insufficient_evidence_reason=msg_t(lang, "out_of_domain"),
         )
 
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     retriever = _get_retriever(request, settings)
     guarded_service = _get_guarded_service(request, settings)
+    retrieval_query = translate_query_to_english_for_retrieval(payload.query, lang, settings=settings)
 
     try:
         retrieval_response = retriever.retrieve(
-            query=payload.query,
+            query=retrieval_query,
             occasion=payload.occasion,
             filters=payload.filters,
             top_k=5,
@@ -313,11 +321,19 @@ async def recommend_restaurants(
             detail="Restaurant search index is currently unavailable. Please try again later.",
         ) from exc
 
-    resp = guarded_service.recommend(
-        user_query=payload.query,
-        occasion=payload.occasion,
-        retrieval_response=retrieval_response,
-    )
+    try:
+        resp = guarded_service.recommend(
+            user_query=payload.query,
+            occasion=payload.occasion,
+            retrieval_response=retrieval_response,
+            language=lang,
+        )
+    except TypeError:
+        resp = guarded_service.recommend(
+            user_query=payload.query,
+            occasion=payload.occasion,
+            retrieval_response=retrieval_response,
+        )
     db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
     return enrich_locations_from_sqlite(resp, db_path)
 
@@ -421,32 +437,39 @@ async def chat_with_vibefinder(
     request: Request,
 ) -> ChatResponse:
     """Answer restaurant, occasion, review, or usage questions by reusing existing services."""
+    lang = normalize_language(payload.language)
     msg = payload.message.strip()
     low = msg.lower()
 
     greeting_reply = _detect_greeting_reply(msg)
-    if greeting_reply is not None:
-        return ChatResponse(status="greeting", reply=greeting_reply)
+    if greeting_reply is not None or is_multilingual_greeting(msg):
+        return ChatResponse(
+            status="greeting",
+            language=lang,
+            reply=greeting_reply if (lang == "en" and greeting_reply) else msg_t(lang, "greeting"),
+        )
 
     if low == "help" or any(k in low for k in _HELP_KEYWORDS):
         return ChatResponse(
             status="help",
+            language=lang,
             reply=(
-                "I can help you discover restaurants by vibe, cuisine, occasion, budget, or location! "
-                "Just ask something like 'quiet North Indian dinner in Banashankari under 800' or "
-                "'best spot for a birthday celebration'. You can also use the Occasion Explorer, "
-                "Mood cards, and Filter bar on the page."
+                (
+                    "I can help you discover restaurants by vibe, cuisine, occasion, budget, or location! "
+                    "Just ask something like 'quiet North Indian dinner in Banashankari under 800' or "
+                    "'best spot for a birthday celebration'. You can also use the Occasion Explorer, "
+                    "Mood cards, and Filter bar on the page."
+                )
+                if lang == "en"
+                else msg_t(lang, "help")
             ),
         )
 
     if _is_out_of_domain_query(msg):
         return ChatResponse(
             status="out_of_domain",
-            reply=(
-                "That sounds interesting! 😊 I'm designed to help you discover restaurants. "
-                "Tell me your preferred cuisine, budget, location or dining occasion, "
-                "and I'll help you find the right place!"
-            ),
+            language=lang,
+            reply=msg_t(lang, "out_of_domain"),
             recommendations=[],
         )
 
@@ -458,7 +481,7 @@ async def chat_with_vibefinder(
     from app.models.agentic import AgenticRecommendRequest
     from app.services.agent_orchestrator import AgentOrchestrator
 
-    plan = CoordinatorAgent().create_plan(query=msg)
+    plan = CoordinatorAgent().create_plan(query=msg, language=lang, settings=settings)
     if plan.is_comparison_query:
         db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
         orch = getattr(request.app.state, "agent_orchestrator", None) or AgentOrchestrator(
@@ -466,16 +489,17 @@ async def chat_with_vibefinder(
             settings=settings,
             sqlite_db_path=db_path,
         )
-        agentic_resp = orch.run(AgenticRecommendRequest(query=msg, occasion=plan.occasion, top_k=3))
+        agentic_resp = orch.run(AgenticRecommendRequest(query=msg, occasion=plan.occasion, top_k=3, language=lang))
         if agentic_resp.status == "no_matches":
             return ChatResponse(
                 status="insufficient_evidence",
-                reply=agentic_resp.message or "No matching restaurants found.",
+                language=lang,
+                reply=agentic_resp.message or msg_t(lang, "no_matches"),
                 recommendations=[],
             )
         if agentic_resp.status == "success" and agentic_resp.restaurants:
             agent_recs: List[Dict[str, Any]] = []
-            lines = ["Here is the Multi-Agent Review Intelligence comparison:"]
+            lines = [msg_t(lang, "chat_cmp_intro")]
             for r in agentic_resp.restaurants:
                 lines.append(f"• {r.name} — {r.explanation}")
                 agent_recs.append(
@@ -499,16 +523,18 @@ async def chat_with_vibefinder(
                 )
             return ChatResponse(
                 status="ok",
+                language=lang,
                 reply="\n".join(lines),
                 recommendations=agent_recs,
             )
 
     guarded_service = _get_guarded_service(request, settings)
     occasion = _detect_occasion_from_message(msg)
+    retrieval_query = plan.retrieval_query or translate_query_to_english_for_retrieval(msg, lang, settings=settings)
 
     try:
         retrieval_response = retriever.retrieve(
-            query=msg,
+            query=retrieval_query,
             occasion=occasion,
             top_k=3,
             overfetch_k=50,
@@ -517,14 +543,23 @@ async def chat_with_vibefinder(
     except CollectionNotFoundError:
         return ChatResponse(
             status="error",
+            language=lang,
             reply="The restaurant search index is temporarily unavailable. Please try again shortly.",
         )
 
-    rec_resp = guarded_service.recommend(
-        user_query=msg,
-        occasion=occasion,
-        retrieval_response=retrieval_response,
-    )
+    try:
+        rec_resp = guarded_service.recommend(
+            user_query=msg,
+            occasion=occasion,
+            retrieval_response=retrieval_response,
+            language=lang,
+        )
+    except TypeError:
+        rec_resp = guarded_service.recommend(
+            user_query=msg,
+            occasion=occasion,
+            retrieval_response=retrieval_response,
+        )
     db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
     rec_resp = enrich_locations_from_sqlite(rec_resp, db_path)
 

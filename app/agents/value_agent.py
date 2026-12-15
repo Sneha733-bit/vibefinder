@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import List, Optional, Tuple
 
 from app.models.agentic import AspectAnalysisResult, CoordinatorPlan, ExtractedRestaurantEvidence
+from app.services.i18n import msg_t
 
 _VALUE_POS: Tuple[str, ...] = (
     "value for money", "worth it", "worth the price", "worth every penny",
@@ -59,6 +60,7 @@ class ValueIntelligenceAgent:
                 budget_notes.append(f"₹{restaurant.cost} for two exceeds your ₹{plan.max_cost} budget.")
                 budget_score_adj = -0.8
 
+        lang = plan.language
         total_review_signals = pos_signals + neg_signals
         if total_review_signals == 0 and restaurant.cost is None:
             return AspectAnalysisResult(
@@ -67,7 +69,7 @@ class ValueIntelligenceAgent:
                 aspect_score=None,
                 positive_evidence=[],
                 negative_evidence=[],
-                overall_assessment="Insufficient evidence",
+                overall_assessment=msg_t(lang, "insufficient_evidence"),
                 confidence=0.0,
                 has_sufficient_evidence=False,
                 source_chunk_ids=[],
@@ -83,13 +85,13 @@ class ValueIntelligenceAgent:
             confidence = 0.35 if has_budget_check else 0.25
 
         if total_review_signals > 0 and neg_signals == 0:
-            assessment = "Reviews highlight strong value for money."
+            assessment = msg_t(lang, "val_pos")
         elif neg_signals > pos_signals:
-            assessment = "Some reviews note high pricing relative to portion or experience."
+            assessment = msg_t(lang, "val_neg")
         elif restaurant.cost is not None:
-            assessment = f"Approximate cost for two is ₹{restaurant.cost}."
+            assessment = msg_t(lang, "val_cost", cost=restaurant.cost)
         else:
-            assessment = "Insufficient evidence"
+            assessment = msg_t(lang, "insufficient_evidence")
 
         if budget_notes:
             assessment = f"{assessment} {budget_notes[0]}".strip()

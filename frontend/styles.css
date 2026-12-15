@@ -1871,6 +1871,38 @@ img {
   align-items: center;
 }
 
+.lang-selector-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-warm);
+  background: rgba(48, 32, 25, 0.85);
+  flex-shrink: 0;
+}
+
+.lang-globe {
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.lang-select {
+  background: transparent;
+  color: var(--text-cream);
+  border: none;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.lang-select option {
+  background: var(--bg-chocolate);
+  color: var(--text-cream);
+}
+
 .agentic-input-row input {
   flex: 1;
   min-width: 0;

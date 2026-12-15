@@ -17,6 +17,7 @@ from app.models.agentic import (
     VerifiedRestaurantEvidence,
 )
 from app.services.guardrails import sanitize_user_facing_text
+from app.services.i18n import get_language_name, msg_t
 
 logger = logging.getLogger(__name__)
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.DOTALL)
@@ -75,6 +76,7 @@ class DecisionAndRankingAgent:
         aspects: Dict[str, AspectAnalysisResult],
         verification: VerifiedRestaurantEvidence,
         overall_score: float,
+        language: str = "en",
     ) -> str:
         highlights: List[str] = []
         if aspects["food"].aspect_score is not None:
@@ -89,12 +91,16 @@ class DecisionAndRankingAgent:
             highlights.append(f"Value {aspects['value'].aspect_score}/5")
 
         aspect_txt = ", ".join(highlights) if highlights else "Verified review relevance"
+        base = msg_t(
+            language,
+            "rank_summary",
+            score=overall_score,
+            highlights=aspect_txt,
+            conf=verification.confidence,
+        )
         if verification.has_contradictions:
-            return (
-                f"Ranked with score {overall_score}/5 ({aspect_txt}; confidence {verification.confidence:.2f}). "
-                "Note: customer reviews contain mixed opinions."
-            )
-        return f"Ranked with score {overall_score}/5 ({aspect_txt}; confidence {verification.confidence:.2f})."
+            return base + msg_t(language, "rank_conflict_note")
+        return base
 
     def _maybe_refine_explanations_with_groq(
         self,
@@ -124,16 +130,19 @@ class DecisionAndRankingAgent:
                 }
                 for r in ranked
             ]
+            lang_name = get_language_name(plan.language)
             completion = client.chat.completions.create(
                 model=self.settings.GROQ_MODEL,
                 temperature=0.2,
-                max_tokens=380,
+                max_tokens=420,
                 messages=[
                     {
                         "role": "system",
                         "content": (
+                            f"Respond strictly in {lang_name} (language code: {plan.language}). "
                             "Write 1 concise sentence per restaurant explaining its ranking strictly using "
-                            "the provided scores and findings. Never invent facts, ratings, prices, or IDs. "
+                            "the provided scores and findings. Preserve restaurant names, addresses, and cuisine names "
+                            "in their original form, and never invent facts, ratings, prices, or IDs. "
                             'Return JSON: {"explanations": {"<restaurant_id>": "sentence"}}'
                         ),
                     },
@@ -188,7 +197,9 @@ class DecisionAndRankingAgent:
                 verification=ver,
                 weights=plan.scoring_weights,
             )
-            explanation = self._deterministic_explanation(cand, aspects, ver, overall_score)
+            explanation = self._deterministic_explanation(
+                cand, aspects, ver, overall_score, language=plan.language
+            )
             evidence_combined = list(dict.fromkeys([*ver.verified_positive_evidence, *ver.verified_negative_evidence]))
 
             scored.append(

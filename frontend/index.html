@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=17" />
+  <link rel="stylesheet" href="/static/styles.css?v=18" />
 </head>
 <body>
   <!-- Sticky Navigation -->
@@ -26,12 +26,27 @@
       </button>
 
       <ul class="nav-links" id="navLinks">
-        <li><a href="#home" class="nav-link active">Home</a></li>
-        <li><a href="#results" class="nav-link">Explore</a></li>
-        <li><a href="#occasions" class="nav-link">Occasions</a></li>
-        <li><a href="#how-it-works" class="nav-link">How It Works</a></li>
-        <li><a href="#about" class="nav-link">About</a></li>
+        <li><a href="#home" class="nav-link active" data-i18n="nav_home">Home</a></li>
+        <li><a href="#results" class="nav-link" data-i18n="nav_explore">Explore</a></li>
+        <li><a href="#occasions" class="nav-link" data-i18n="nav_occasions">Occasions</a></li>
+        <li><a href="#how-it-works" class="nav-link" data-i18n="nav_how_it_works">How It Works</a></li>
+        <li><a href="#about" class="nav-link" data-i18n="nav_about">About</a></li>
       </ul>
+
+      <div class="lang-selector-wrap">
+        <label for="languageSelect" class="sr-only" data-i18n="lang_label">Language</label>
+        <span class="lang-globe" aria-hidden="true">🌐</span>
+        <select id="languageSelect" class="lang-select" aria-label="Select language">
+          <option value="en">English</option>
+          <option value="kn">ಕನ್ನಡ</option>
+          <option value="hi">हिन्दी</option>
+          <option value="ta">தமிழ்</option>
+          <option value="te">తెలుగు</option>
+          <option value="ml">മലയാളം</option>
+          <option value="mr">मराठी</option>
+          <option value="bn">বাংলা</option>
+        </select>
+      </div>
     </nav>
   </header>
 
@@ -42,15 +57,15 @@
         <div class="hero-content" id="searchSection">
           <div class="hero-badge animate-fade-up">
             <span class="badge-dot" aria-hidden="true"></span>
-            AI Restaurant Discovery • Powered by Customer Reviews
+            <span data-i18n="hero_badge">AI Restaurant Discovery • Powered by Customer Reviews</span>
           </div>
 
           <h1 class="hero-title animate-fade-up delay-1">
-            Find the Place.<br />
-            <span class="text-accent">Feel the Vibe.</span>
+            <span data-i18n="hero_title_line1">Find the Place.</span><br />
+            <span class="text-accent" data-i18n="hero_title_line2">Feel the Vibe.</span>
           </h1>
 
-          <p class="hero-subtitle animate-fade-up delay-2">
+          <p class="hero-subtitle animate-fade-up delay-2" data-i18n="hero_subtitle">
             Tell us what you're craving, celebrating, or feeling. Let AI discover restaurants that match your moment.
           </p>
 
@@ -64,6 +79,7 @@
                 id="locationInput"
                 list="locationOptions"
                 placeholder="Enter your location (optional)"
+                data-i18n-placeholder="location_placeholder"
                 autocomplete="off"
               />
               <datalist id="locationOptions"></datalist>
@@ -78,12 +94,13 @@
                   id="queryInput"
                   maxlength="500"
                   placeholder="Find a cozy candlelit Italian restaurant for my anniversary."
+                  data-i18n-placeholder="query_placeholder"
                   autocomplete="off"
                 />
               </div>
 
               <button type="submit" class="btn btn-primary search-submit" id="discoverBtn">
-                <span class="btn-label">Discover My Vibe</span>
+                <span class="btn-label" data-i18n="discover_btn">Discover My Vibe</span>
                 <span class="btn-arrow" aria-hidden="true">→</span>
               </button>
             </div>
@@ -91,7 +108,7 @@
 
           <!-- Popular Vibes Section -->
           <div class="popular-vibes animate-fade-up delay-4">
-            <div class="popular-vibes-heading">Popular Vibes</div>
+            <div class="popular-vibes-heading" data-i18n="popular_vibes">Popular Vibes</div>
             <div class="suggested-searches">
               <button type="button" class="suggestion-chip" data-query="Romantic candlelight dinner">Romantic candlelight dinner</button>
               <button type="button" class="suggestion-chip" data-query="Peaceful family lunch">Peaceful family lunch</button>
@@ -129,9 +146,9 @@
     <section class="section occasions-section" id="occasions">
       <div class="container">
         <div class="section-header" data-reveal>
-          <span class="section-eyebrow">Occasion Explorer</span>
-          <h2 class="section-title">Every Occasion Deserves the Perfect Vibe</h2>
-          <p class="section-desc">
+          <span class="section-eyebrow" data-i18n="occasions_eyebrow">Occasion Explorer</span>
+          <h2 class="section-title" data-i18n="occasions_title">Every Occasion Deserves the Perfect Vibe</h2>
+          <p class="section-desc" data-i18n="occasions_desc">
             Select an occasion as your preference—VibeFinder evaluates actual customer reviews to check whether a restaurant truly fits.
           </p>
         </div>
@@ -225,8 +242,8 @@
     <section class="section mood-section" id="moods">
       <div class="container">
         <div class="section-header" data-reveal>
-          <span class="section-eyebrow">Experience Themes</span>
-          <h2 class="section-title">Explore by <span class="text-amber">Mood</span></h2>
+          <span class="section-eyebrow" data-i18n="mood_eyebrow">Experience Themes</span>
+          <h2 class="section-title" data-i18n="mood_title">Explore by <span class="text-amber">Mood</span></h2>
           <p class="section-desc">
             Pick a mood to populate your search query—our AI checks real customer reviews rather than assuming attributes.
           </p>
@@ -288,9 +305,9 @@
     <section class="section results-section" id="results">
       <div class="container">
         <div class="section-header" data-reveal>
-          <span class="section-eyebrow">Personalized &amp; Evidence-Backed</span>
-          <h2 class="section-title">Discover Places Worth Experiencing</h2>
-          <p class="section-desc">
+          <span class="section-eyebrow" data-i18n="results_eyebrow">Personalized &amp; Evidence-Backed</span>
+          <h2 class="section-title" data-i18n="results_title">Discover Places Worth Experiencing</h2>
+          <p class="section-desc" data-i18n="results_desc">
             Up to three grounded recommendations—complete with positive and negative customer review signals.
           </p>
         </div>
@@ -299,34 +316,34 @@
         <div class="controls-panel" id="controlsPanel" data-reveal>
           <div class="filter-bar" id="filterBar">
             <div class="filter-field">
-              <label for="cuisineFilter">Cuisine</label>
+              <label for="cuisineFilter" data-i18n="filter_cuisine">Cuisine</label>
               <select id="cuisineFilter">
-                <option value="">Any cuisine</option>
+                <option value="" data-i18n="filter_any_cuisine">Any cuisine</option>
               </select>
             </div>
             <div class="filter-field">
-              <label for="budgetFilter">Max Cost (for two)</label>
+              <label for="budgetFilter" data-i18n="filter_max_cost">Max Cost (for two)</label>
               <input type="number" id="budgetFilter" min="1" step="50" placeholder="e.g. 1000" />
             </div>
             <div class="filter-field">
-              <label for="ratingFilter">Minimum Rating</label>
+              <label for="ratingFilter" data-i18n="filter_min_rating">Minimum Rating</label>
               <select id="ratingFilter">
-                <option value="">Any rating</option>
+                <option value="" data-i18n="filter_any_rating">Any rating</option>
                 <option value="3.5">3.5+ ★</option>
                 <option value="4.0">4.0+ ★</option>
                 <option value="4.3">4.3+ ★</option>
               </select>
             </div>
             <div class="filter-actions">
-              <button type="button" class="btn btn-primary btn-sm" id="applyFiltersBtn">Apply Filters</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="clearFiltersBtn">Clear Filters</button>
+              <button type="button" class="btn btn-primary btn-sm" id="applyFiltersBtn" data-i18n="apply_filters">Apply Filters</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="clearFiltersBtn" data-i18n="clear_filters">Clear Filters</button>
             </div>
           </div>
 
           <div class="geolocation-bar" id="geolocationBar">
             <div class="geo-info">
               <button type="button" class="btn btn-soft btn-sm geo-btn" id="useMyLocationBtn">
-                <span aria-hidden="true">🧭</span> Use My Location
+                <span aria-hidden="true">🧭</span> <span data-i18n="use_my_location">Use My Location</span>
               </button>
               <span class="geo-help">
                 Optional: used once in your browser to enable Google Maps directions from your current location.
@@ -400,8 +417,8 @@
         <div class="empty-state" id="emptyState">
           <div class="empty-icon-ring" aria-hidden="true">✨</div>
           <div>
-            <h3>Let's find your vibe</h3>
-            <p>
+            <h3 data-i18n="empty_title">Let's find your vibe</h3>
+            <p data-i18n="empty_desc">
               Describe your ideal dining experience above, select an occasion or mood, or apply filters to discover up to 3 evidence-grounded restaurants.
             </p>
           </div>
@@ -505,9 +522,9 @@
     <section class="section agentic-section" id="multi-agent-intelligence">
       <div class="container">
         <div class="section-header" data-reveal>
-          <span class="section-eyebrow">7-Agent Collaboration</span>
-          <h2 class="section-title">Multi-Agent Review Intelligence</h2>
-          <p class="section-desc">
+          <span class="section-eyebrow" data-i18n="agentic_eyebrow">7-Agent Collaboration</span>
+          <h2 class="section-title" data-i18n="agentic_title">Multi-Agent Review Intelligence</h2>
+          <p class="section-desc" data-i18n="agentic_desc">
             Specialised agents independently extract reviews, score food, ambience, service, and value, verify every claim against source evidence, and rank verified matches.
           </p>
         </div>
@@ -520,9 +537,10 @@
               id="agenticQueryInput"
               maxlength="500"
               placeholder="e.g. Compare birthday restaurants with great food, cozy ambience, and good value under 1200"
+              data-i18n-placeholder="agentic_placeholder"
               autocomplete="off"
             />
-            <button type="submit" class="btn btn-primary" id="agenticRunBtn">
+            <button type="submit" class="btn btn-primary" id="agenticRunBtn" data-i18n="agentic_btn">
               Run Multi-Agent Analysis
             </button>
           </div>
@@ -621,27 +639,27 @@
         <div class="chatbot-header-title">
           <span class="chatbot-avatar" aria-hidden="true">🍽️</span>
           <div>
-            <strong>VibeFinder Assistant</strong>
-            <small>Interactive Restaurant Discovery</small>
+            <strong data-i18n="chat_title">VibeFinder Assistant</strong>
+            <small data-i18n="chat_subtitle">Interactive Restaurant Discovery</small>
           </div>
         </div>
         <div class="chatbot-header-actions">
-          <button type="button" class="chatbot-action-btn hidden" id="chatbotBackBtn" title="Back to main choices">← Back</button>
-          <button type="button" class="chatbot-action-btn" id="chatbotResetBtn" title="Start Over">Start Over</button>
+          <button type="button" class="chatbot-action-btn hidden" id="chatbotBackBtn" title="Back to main choices" data-i18n="chat_back">← Back</button>
+          <button type="button" class="chatbot-action-btn" id="chatbotResetBtn" title="Start Over" data-i18n="chat_reset">Start Over</button>
           <button type="button" class="chatbot-close" id="chatbotCloseBtn" aria-label="Close chatbot">✕</button>
         </div>
       </header>
 
       <div class="chatbot-messages" id="chatbotMessages">
-        <div class="chat-msg chat-bot">
+        <div class="chat-msg chat-bot" data-i18n="chat_welcome">
           Hi! Welcome to VibeFinder! 👋
 I'm your AI restaurant assistant. What are you looking for today?
         </div>
         <div class="chat-options-grid" id="chatbotMainOptions">
-          <button type="button" class="chat-option-card" data-flow="occasions">Occasions 🎉</button>
-          <button type="button" class="chat-option-card" data-flow="mood">Explore by Mood ❤️</button>
-          <button type="button" class="chat-option-card" data-flow="cuisine">Food &amp; Cuisine 🍽️</button>
-          <button type="button" class="chat-option-card" data-flow="budget">Budget 💰</button>
+          <button type="button" class="chat-option-card" data-flow="occasions" data-i18n="chat_opt_occasions">Occasions 🎉</button>
+          <button type="button" class="chat-option-card" data-flow="mood" data-i18n="chat_opt_mood">Explore by Mood ❤️</button>
+          <button type="button" class="chat-option-card" data-flow="cuisine" data-i18n="chat_opt_cuisine">Food &amp; Cuisine 🍽️</button>
+          <button type="button" class="chat-option-card" data-flow="budget" data-i18n="chat_opt_budget">Budget 💰</button>
         </div>
       </div>
 
@@ -654,13 +672,15 @@ I'm your AI restaurant assistant. What are you looking for today?
           id="chatbotInput"
           maxlength="500"
           placeholder="Ask about restaurants, budget, or occasions..."
+          data-i18n-placeholder="chat_input_placeholder"
           autocomplete="off"
         />
-        <button type="submit" class="btn btn-primary btn-sm chatbot-send" id="chatbotSendBtn">Send</button>
+        <button type="submit" class="btn btn-primary btn-sm chatbot-send" id="chatbotSendBtn" data-i18n="chat_send">Send</button>
       </form>
     </section>
   </div>
 
-  <script src="/static/app.js?v=16"></script>
+  <script src="/static/i18n.js?v=1"></script>
+  <script src="/static/app.js?v=17"></script>
 </body>
 </html>

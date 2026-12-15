@@ -28,6 +28,7 @@ from app.models.agentic import (
     VerifiedRestaurantEvidence,
 )
 from app.services.guardrails import fix_mojibake
+from app.services.i18n import msg_t
 from app.services.retrieval_service import CollectionNotFoundError, SemanticRetriever
 
 logger = logging.getLogger(__name__)
@@ -133,6 +134,8 @@ class AgentOrchestrator:
             occasion=request.occasion,
             filters=request.filters,
             priorities=request.priorities,
+            language=request.language,
+            settings=self.settings,
         )
         steps.append(
             ExecutionStepState(
@@ -152,6 +155,7 @@ class AgentOrchestrator:
         if plan.is_greeting:
             return AgenticRecommendResponse(
                 status="greeting",
+                language=plan.language,
                 message=plan.greeting_reply,
                 restaurants=[],
                 agent_summary={"coordinator": "Greeting handled without retrieval"},
@@ -162,11 +166,8 @@ class AgentOrchestrator:
         if plan.is_out_of_domain:
             return AgenticRecommendResponse(
                 status="out_of_domain",
-                message=(
-                    "That sounds interesting! 😊 I'm designed to help you discover restaurants. "
-                    "Tell me your preferred cuisine, budget, location or dining occasion, "
-                    "and I'll help you find the right place!"
-                ),
+                language=plan.language,
+                message=msg_t(plan.language, "out_of_domain"),
                 restaurants=[],
                 agent_summary={"coordinator": "Out-of-domain redirect"},
                 execution_metadata={"total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2)},
@@ -237,7 +238,8 @@ class AgentOrchestrator:
         if not candidates:
             return AgenticRecommendResponse(
                 status="no_matches",
-                message="We couldn't find a restaurant matching your preferences right now. Try changing your cuisine, budget, location or dining experience.",
+                language=plan.language,
+                message=msg_t(plan.language, "no_matches"),
                 restaurants=[],
                 agent_summary={"review_extraction": "0 matching candidates"},
                 execution_metadata={"total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2)},
@@ -250,8 +252,8 @@ class AgentOrchestrator:
         food_failures = exp_failures = val_failures = 0
 
         with ThreadPoolExecutor(max_workers=3) as pool:
-            food_futs = {c.restaurant_id: pool.submit(self.food_agent.analyze, c) for c in candidates}
-            exp_futs = {c.restaurant_id: pool.submit(self.experience_agent.analyze, c) for c in candidates}
+            food_futs = {c.restaurant_id: pool.submit(self.food_agent.analyze, c, plan.language) for c in candidates}
+            exp_futs = {c.restaurant_id: pool.submit(self.experience_agent.analyze, c, plan.language) for c in candidates}
             val_futs = {c.restaurant_id: pool.submit(self.value_agent.analyze, c, plan) for c in candidates}
 
             for c in candidates:
@@ -309,7 +311,7 @@ class AgentOrchestrator:
         verifications_by_id: Dict[str, VerifiedRestaurantEvidence] = {}
         verified_count = 0
         for c in candidates:
-            ver = self.evidence_verifier.verify(c, aspects_by_id[c.restaurant_id])
+            ver = self.evidence_verifier.verify(c, aspects_by_id[c.restaurant_id], plan.language)
             verifications_by_id[c.restaurant_id] = ver
             if ver.verified:
                 verified_count += 1
@@ -348,7 +350,8 @@ class AgentOrchestrator:
         if not ranked:
             return AgenticRecommendResponse(
                 status="no_matches",
-                message="We couldn't find a restaurant matching your preferences right now. Try changing your cuisine, budget, location or dining experience.",
+                language=plan.language,
+                message=msg_t(plan.language, "no_matches"),
                 restaurants=[],
                 agent_summary={
                     "coordinator": plan.model_dump(exclude_none=True),
@@ -365,6 +368,7 @@ class AgentOrchestrator:
         resp = AgenticRecommendResponse(
             status="success",
             agentic_mode=True,
+            language=plan.language,
             restaurants=ranked,
             agent_summary={
                 "coordinator": plan.model_dump(exclude_none=True),

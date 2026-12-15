@@ -18,6 +18,7 @@ from app.models.recommendation import (
     RecommendationResponse,
     RestaurantRecommendation,
 )
+from app.services.i18n import get_language_name, normalize_language
 from app.services.retrieval_service import RestaurantRetrievalResult, RetrievalResponse
 
 logger = logging.getLogger(__name__)
@@ -136,8 +137,11 @@ class RecommendationService:
         user_query: str,
         occasion: Optional[str],
         retrieval_response: RetrievalResponse,
+        language: str = "en",
     ) -> RecommendationResponse:
         """Generate up to 3 grounded recommendations strictly from retrieval results."""
+        lang = normalize_language(language)
+        lang_name = get_language_name(lang)
         clean_query = (user_query or "").strip()
         clean_occasion = (occasion or "").strip() or None
         model_name = self.settings.GROQ_MODEL
@@ -186,10 +190,15 @@ class RecommendationService:
             else f"Other / Custom ({clean_occasion})"
         )
 
+        lang_instruction = (
+            f"\n<response_language>Write match_reason, positive_evidence, negative_evidence, occasion_suitability, and insufficient_evidence_reason in {lang_name} ({lang}). Preserve restaurant names, addresses, cuisine names, and source_chunk_ids in their original form.</response_language>"
+            if lang != "en"
+            else ""
+        )
         user_prompt = (
             f"<user_query>{clean_query or 'None provided'}</user_query>\n"
             f"<selected_occasion>{occasion_note or 'None selected'}</selected_occasion>\n"
-            f"<supported_occasions>{json.dumps(list(VALID_OCCASIONS))}</supported_occasions>\n"
+            f"<supported_occasions>{json.dumps(list(VALID_OCCASIONS))}</supported_occasions>{lang_instruction}\n"
             f"<retrieved_candidates>\n{json.dumps(context_packets, ensure_ascii=False)}\n</retrieved_candidates>"
         )
 
