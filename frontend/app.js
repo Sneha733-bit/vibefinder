@@ -1069,6 +1069,16 @@ function renderChatRecommendations(data) {
             <div>📍 ${escapeHtml(locTxt)}</div>
           </div>
           ${rec.cuisine ? `<div style="color:var(--text-beige);">${escapeHtml(rec.cuisine)}</div>` : ""}
+          ${
+            rec.food_score != null || rec.ambience_score != null || rec.service_score != null || rec.value_score != null
+              ? `<div style="font-size:0.78rem; color:var(--amber-orange);">
+                  ${rec.food_score != null ? `Food ${escapeHtml(rec.food_score)}/5` : ""}
+                  ${rec.ambience_score != null ? ` • Ambience ${escapeHtml(rec.ambience_score)}/5` : ""}
+                  ${rec.service_score != null ? ` • Service ${escapeHtml(rec.service_score)}/5` : ""}
+                  ${rec.value_score != null ? ` • Value ${escapeHtml(rec.value_score)}/5` : ""}
+                </div>`
+              : ""
+          }
           ${rec.positive_evidence ? `<div>${escapeHtml(summarizeEvidenceText(rec.positive_evidence, 150))}</div>` : ""}
           ${rec.negative_evidence ? `<div style="color:var(--peach-coral);">Caution: ${escapeHtml(summarizeEvidenceText(rec.negative_evidence, 130))}</div>` : ""}
           ${mapsHtml}
@@ -1261,11 +1271,162 @@ function initChatbot() {
   });
 }
 
+const AGENTIC_DEFAULT_STEPS = [
+  { step_id: "coordinator", label: "1. Understanding user requirements" },
+  { step_id: "review_extraction", label: "2. Extracting restaurant reviews" },
+  { step_id: "food_analysis", label: "3. Analysing food quality" },
+  { step_id: "experience_analysis", label: "4. Analysing ambience and service" },
+  { step_id: "value_analysis", label: "5. Evaluating value for money" },
+  { step_id: "evidence_verification", label: "6. Verifying evidence" },
+  { step_id: "decision_ranking", label: "7. Generating final recommendations" },
+];
+
+function renderAgenticSteps(steps, isRunning = false) {
+  const panel = document.getElementById("agenticStepsPanel");
+  const list = document.getElementById("agenticStepsList");
+  if (!panel || !list) return;
+  panel.classList.remove("hidden");
+
+  if (isRunning) {
+    list.innerHTML = AGENTIC_DEFAULT_STEPS.map(
+      (s) => `
+        <li class="agentic-step-item status-running">
+          <div class="agentic-step-top">
+            <span>${escapeHtml(s.label)}</span>
+            <span class="agentic-step-badge">Running</span>
+          </div>
+          <span style="color:var(--text-beige);">Waiting for backend agent completion...</span>
+        </li>
+      `
+    ).join("");
+    return;
+  }
+
+  const byId = new Map((steps || []).map((s) => [s.step_id, s]));
+  list.innerHTML = AGENTIC_DEFAULT_STEPS.map((def, idx) => {
+    const actual = byId.get(def.step_id);
+    const status = actual ? actual.status : "skipped";
+    const msTxt = actual && actual.duration_ms ? `${actual.duration_ms} ms` : "";
+    const detail = actual ? actual.detail : "Not executed";
+    return `
+      <li class="agentic-step-item status-${escapeHtml(status)}">
+        <div class="agentic-step-top">
+          <span>${idx + 1}. ${escapeHtml(actual ? actual.label : def.label.replace(/^\d+\.\s*/, ""))}</span>
+          <span class="agentic-step-badge">${escapeHtml(status)}</span>
+        </div>
+        <span style="color:var(--text-beige);">${escapeHtml(detail)}${msTxt ? ` (${escapeHtml(msTxt)})` : ""}</span>
+      </li>
+    `;
+  }).join("");
+}
+
+function renderAgenticResults(data) {
+  const grid = document.getElementById("agenticResultsGrid");
+  const empty = document.getElementById("agenticEmptyState");
+  const meta = document.getElementById("agenticMetaSummary");
+  if (!grid || !empty) return;
+
+  if (meta && data.execution_metadata) {
+    const ms = data.execution_metadata.total_duration_ms;
+    meta.textContent = ms != null ? `Completed in ${ms} ms` : "";
+  }
+
+  const restaurants = data.restaurants || [];
+  if (restaurants.length === 0) {
+    grid.innerHTML = "";
+    empty.classList.remove("hidden");
+    if (data.status === "out_of_domain" || data.status === "greeting") {
+      empty.innerHTML = `<strong>VibeFinder Review Intelligence</strong><p style="margin:8px 0 0;">${escapeHtml(data.message || "Tell me your preferred cuisine, budget, or dining occasion.")}</p>`;
+    } else {
+      empty.innerHTML = `${buildChatNoResultsMarkup()}`;
+    }
+    return;
+  }
+
+  empty.classList.add("hidden");
+  grid.innerHTML = restaurants
+    .map((r) => {
+      const scoreBadge = (label, val) =>
+        `<div class="agentic-score-pill"><span>${escapeHtml(label)}</span><strong>${val != null ? `${escapeHtml(val)} / 5` : "N/A"}</strong></div>`;
+      const ratingTxt = r.rating != null ? `${r.rating} ★` : "Not rated";
+      const costTxt = r.cost != null ? `₹${r.cost} for two` : "Cost unavailable";
+      const locTxt = formatLocationDisplay({ address: r.address, location: r.location });
+      const mapsHtml = r.google_maps_url
+        ? `<a href="${escapeHtml(r.google_maps_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-maps btn-sm">📍 View on Google Maps</a>`
+        : "";
+      const posTxt = (r.positive_findings || []).map((x) => summarizeEvidenceText(x, 140)).join(" • ");
+      const negTxt = (r.negative_findings || []).map((x) => summarizeEvidenceText(x, 120)).join(" • ");
+
+      return `
+        <article class="agentic-card">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div>
+              <h3 style="margin:0 0 4px; font-size:1.1rem;">${escapeHtml(r.name)}</h3>
+              <div style="font-size:0.84rem; color:var(--text-beige);">${escapeHtml(r.cuisine || "Cuisine unavailable")} • ${escapeHtml(ratingTxt)} • ${escapeHtml(costTxt)}</div>
+            </div>
+            <span class="agentic-step-badge">Confidence ${escapeHtml(Number(r.confidence || 0).toFixed(2))}</span>
+          </div>
+          <div style="font-size:0.83rem; color:var(--text-beige);">📍 ${escapeHtml(locTxt)}</div>
+          <div class="agentic-scores-grid">
+            ${scoreBadge("Food", r.food_score)}
+            ${scoreBadge("Ambience", r.ambience_score)}
+            ${scoreBadge("Service", r.service_score)}
+            ${scoreBadge("Value", r.value_score)}
+          </div>
+          <div style="font-size:0.86rem; color:var(--text-cream);">${escapeHtml(cleanEvidenceText(r.explanation))}</div>
+          ${posTxt ? `<div class="evidence-box evidence-pos"><strong>Positive Findings</strong>${escapeHtml(posTxt)}</div>` : ""}
+          ${negTxt ? `<div class="evidence-box evidence-neg"><strong>Caution Findings</strong>${escapeHtml(negTxt)}</div>` : ""}
+          ${mapsHtml}
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function initAgenticIntelligence() {
+  const form = document.getElementById("agenticForm");
+  const input = document.getElementById("agenticQueryInput");
+  const runBtn = document.getElementById("agenticRunBtn");
+  const empty = document.getElementById("agenticEmptyState");
+  if (!form || !input || !runBtn) return;
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const query = (input.value || "").trim();
+    if (!query) return;
+
+    runBtn.disabled = true;
+    if (empty) empty.classList.add("hidden");
+    renderAgenticSteps([], true);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/agentic/recommend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, top_k: 3 }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderAgenticSteps(data.steps || [], false);
+      renderAgenticResults(data);
+    } catch {
+      renderAgenticSteps([], false);
+      if (empty) {
+        empty.classList.remove("hidden");
+        empty.textContent = "Unable to complete multi-agent analysis right now. Please try again.";
+      }
+    } finally {
+      runBtn.disabled = false;
+    }
+  });
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", () => {
     initScrollEffects();
     initNavigation();
     initInteractions();
+    initAgenticIntelligence();
     loadFilters();
   });
 }

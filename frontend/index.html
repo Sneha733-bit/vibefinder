@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=16" />
+  <link rel="stylesheet" href="/static/styles.css?v=17" />
 </head>
 <body>
   <!-- Sticky Navigation -->
@@ -501,6 +501,46 @@
       </div>
     </section>
 
+    <!-- Multi-Agent Review Intelligence -->
+    <section class="section agentic-section" id="multi-agent-intelligence">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">7-Agent Collaboration</span>
+          <h2 class="section-title">Multi-Agent Review Intelligence</h2>
+          <p class="section-desc">
+            Specialised agents independently extract reviews, score food, ambience, service, and value, verify every claim against source evidence, and rank verified matches.
+          </p>
+        </div>
+
+        <form class="agentic-form-card" id="agenticForm" novalidate>
+          <div class="agentic-input-row">
+            <label for="agenticQueryInput" class="sr-only">Describe your restaurant requirements</label>
+            <input
+              type="text"
+              id="agenticQueryInput"
+              maxlength="500"
+              placeholder="e.g. Compare birthday restaurants with great food, cozy ambience, and good value under 1200"
+              autocomplete="off"
+            />
+            <button type="submit" class="btn btn-primary" id="agenticRunBtn">
+              Run Multi-Agent Analysis
+            </button>
+          </div>
+        </form>
+
+        <div class="agentic-steps-panel hidden" id="agenticStepsPanel" aria-live="polite">
+          <div class="agentic-steps-head">
+            <strong>Agent Execution Pipeline</strong>
+            <span id="agenticMetaSummary"></span>
+          </div>
+          <ol class="agentic-steps-list" id="agenticStepsList"></ol>
+        </div>
+
+        <div class="agentic-empty-state hidden" id="agenticEmptyState" aria-live="polite"></div>
+        <div class="agentic-results-grid" id="agenticResultsGrid"></div>
+      </div>
+    </section>
+
     <!-- How VibeFinder Works -->
     <section class="section how-section" id="how-it-works">
       <div class="container">
@@ -621,6 +661,6 @@ I'm your AI restaurant assistant. What are you looking for today?
     </section>
   </div>
 
-  <script src="/static/app.js?v=15"></script>
+  <script src="/static/app.js?v=16"></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api.agentic import router as agentic_router
 from app.api.health import router as health_router
 from app.api.recommend import router as recommend_router
 from app.config import Settings, get_settings
@@ -50,6 +51,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router)
     application.include_router(recommend_router)
+    application.include_router(agentic_router)
 
     if FRONTEND_DIR.exists():
         application.mount(

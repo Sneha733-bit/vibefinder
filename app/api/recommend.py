@@ -353,7 +353,7 @@ def _detect_occasion_from_message(message: str) -> Optional[str]:
 
 _GREETING_GROUPS: List[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (
-        re.compile(r"^(?:hi+|hey+|hey\s+there|hi\s+there|hiya|yo)$", re.IGNORECASE),
+        re.compile(r"^(?:hi+|hey+|hey\s+there|hi\s+there|hi\s+bro|hiya|yo)$", re.IGNORECASE),
         (
             "Hey there! 👋 Welcome to VibeFinder! Looking for a place to celebrate, enjoy a cozy dinner, or discover something new? Let's find a spot that matches your vibe! ✨",
             "Hi! 😊 Glad you're here! Tell me what kind of dining experience you're craving, and we'll find a great spot.",
@@ -452,6 +452,57 @@ async def chat_with_vibefinder(
 
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     retriever = _get_retriever(request, settings)
+
+    # Route multi-aspect comparison queries through Multi-Agent Review Intelligence
+    from app.agents.coordinator import CoordinatorAgent
+    from app.models.agentic import AgenticRecommendRequest
+    from app.services.agent_orchestrator import AgentOrchestrator
+
+    plan = CoordinatorAgent().create_plan(query=msg)
+    if plan.is_comparison_query:
+        db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
+        orch = getattr(request.app.state, "agent_orchestrator", None) or AgentOrchestrator(
+            retriever=retriever,
+            settings=settings,
+            sqlite_db_path=db_path,
+        )
+        agentic_resp = orch.run(AgenticRecommendRequest(query=msg, occasion=plan.occasion, top_k=3))
+        if agentic_resp.status == "no_matches":
+            return ChatResponse(
+                status="insufficient_evidence",
+                reply=agentic_resp.message or "No matching restaurants found.",
+                recommendations=[],
+            )
+        if agentic_resp.status == "success" and agentic_resp.restaurants:
+            agent_recs: List[Dict[str, Any]] = []
+            lines = ["Here is the Multi-Agent Review Intelligence comparison:"]
+            for r in agentic_resp.restaurants:
+                lines.append(f"• {r.name} — {r.explanation}")
+                agent_recs.append(
+                    {
+                        "restaurant_id": r.restaurant_id,
+                        "restaurant_name": r.name,
+                        "rating": r.rating,
+                        "cost": r.cost,
+                        "cuisine": r.cuisine,
+                        "location": r.location,
+                        "address": r.address,
+                        "positive_evidence": r.positive_findings[0] if r.positive_findings else r.explanation,
+                        "negative_evidence": r.negative_findings[0] if r.negative_findings else None,
+                        "food_score": r.food_score,
+                        "ambience_score": r.ambience_score,
+                        "service_score": r.service_score,
+                        "value_score": r.value_score,
+                        "confidence": r.confidence,
+                        "explanation": r.explanation,
+                    }
+                )
+            return ChatResponse(
+                status="ok",
+                reply="\n".join(lines),
+                recommendations=agent_recs,
+            )
+
     guarded_service = _get_guarded_service(request, settings)
     occasion = _detect_occasion_from_message(msg)
 
