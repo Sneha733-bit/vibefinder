@@ -182,7 +182,6 @@ const el =
   infoBanner: document.getElementById("infoBanner"),
   infoBannerTitle: document.getElementById("infoBannerTitle"),
   infoBannerMessage: document.getElementById("infoBannerMessage"),
-  emptyState: document.getElementById("emptyState"),
   outOfDomainState: document.getElementById("outOfDomainState"),
   oodReason: document.getElementById("oodReason"),
   returnDiscoveryBtn: document.getElementById("returnDiscoveryBtn"),
@@ -454,7 +453,6 @@ function renderRecommendations(data) {
 
   if (recs.length === 0) {
     el.recommendationsGrid.innerHTML = "";
-    el.emptyState.classList.add("hidden");
     const noMatchState = document.getElementById("noMatchState");
     const noMatchReason = document.getElementById("noMatchReason");
     if (shouldShowOutOfDomainState(data)) {
@@ -480,7 +478,6 @@ function renderRecommendations(data) {
       if (noMatchState) noMatchState.classList.add("hidden");
     }
   } else {
-    el.emptyState.classList.add("hidden");
     if (el.outOfDomainState) el.outOfDomainState.classList.add("hidden");
     const noMatchState = document.getElementById("noMatchState");
     if (noMatchState) noMatchState.classList.add("hidden");
@@ -802,7 +799,8 @@ function initInteractions() {
     el.returnDiscoveryBtn.addEventListener("click", () => {
       el.queryInput.value = "";
       if (el.outOfDomainState) el.outOfDomainState.classList.add("hidden");
-      el.emptyState.classList.remove("hidden");
+      const noMatchState = document.getElementById("noMatchState");
+      if (noMatchState) noMatchState.classList.add("hidden");
       document.getElementById("searchSection").scrollIntoView({ behavior: "smooth" });
       el.queryInput.focus();
     });
@@ -1133,16 +1131,54 @@ function buildChatNoResultsMarkup(langOverride) {
   `;
 }
 
+const CHAT_PROGRESS_STEPS = [
+  "Understanding your request...",
+  "Finding relevant restaurant reviews...",
+  "Analyzing food and ambience...",
+  "Checking service and value...",
+  "Verifying review evidence...",
+  "Preparing recommendations...",
+];
+
+function startChatProgress(node) {
+  if (!node) return () => {};
+  node.classList.add("chat-progress-msg");
+  let idx = 0;
+  node.textContent = CHAT_PROGRESS_STEPS[0];
+  const timer = setInterval(() => {
+    idx = Math.min(idx + 1, CHAT_PROGRESS_STEPS.length - 1);
+    node.textContent = CHAT_PROGRESS_STEPS[idx];
+    if (el.chatbotMessages) el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
+  }, 950);
+  return () => {
+    clearInterval(timer);
+    node.classList.remove("chat-progress-msg");
+  };
+}
+
 function renderChatRecommendations(data) {
   if (!el.chatbotMessages) return;
-  const recs = data.recommendations || [];
-  if (recs.length === 0) {
+  const rawRecs = data.restaurants || data.recommendations || [];
+  if (rawRecs.length === 0) {
     const emptyWrap = document.createElement("div");
     emptyWrap.innerHTML = buildChatNoResultsMarkup();
     el.chatbotMessages.appendChild(emptyWrap.firstElementChild);
     el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
     return;
   }
+
+  const recs = rawRecs.map((item) => ({
+    ...item,
+    restaurant_name: item.restaurant_name || item.name,
+    positive_evidence:
+      item.positive_evidence ||
+      (Array.isArray(item.positive_findings) && item.positive_findings[0]) ||
+      "",
+    negative_evidence:
+      item.negative_evidence ||
+      (Array.isArray(item.negative_findings) && item.negative_findings[0]) ||
+      null,
+  }));
 
   const listWrap = document.createElement("div");
   listWrap.className = "chat-rec-list";
@@ -1151,14 +1187,27 @@ function renderChatRecommendations(data) {
       const ratingTxt = rec.rating !== null && rec.rating !== undefined ? `${rec.rating}` : "Not rated";
       const costTxt = rec.cost !== null && rec.cost !== undefined ? `₹${rec.cost} for two` : "Cost unavailable";
       const locTxt = formatLocationDisplay(rec);
-      const mapsUrl = buildGoogleMapsUrl(rec);
+      const mapsUrl = rec.google_maps_url || buildGoogleMapsUrl(rec);
       const mapsHtml = mapsUrl
-        ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="chat-maps-link">📍 View on Google Maps →</a>`
+        ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="chat-maps-link">📍 ${escapeHtml(getI18nText("card_maps"))} →</a>`
         : "";
+      const hasAspects =
+        rec.food_score != null ||
+        rec.ambience_score != null ||
+        rec.service_score != null ||
+        rec.value_score != null;
+      const aspectPill = (label, val) =>
+        `<div class="chat-aspect-pill"><span>${escapeHtml(label)}</span><strong>${val != null ? `${escapeHtml(val)}/5` : "N/A"}</strong></div>`;
+      const confHtml =
+        rec.confidence != null
+          ? `<span class="chat-confidence-badge">${escapeHtml(getI18nText("card_confidence"))} ${escapeHtml(Math.round(Number(rec.confidence) * 100))}%</span>`
+          : "";
+
       return `
         <div class="chat-rec-card">
           <div class="chat-rec-head">
             <strong>${escapeHtml(rec.restaurant_name)}</strong>
+            ${confHtml}
           </div>
           <div class="chat-rec-meta-list">
             <div>⭐ ${escapeHtml(ratingTxt)}</div>
@@ -1167,21 +1216,26 @@ function renderChatRecommendations(data) {
           </div>
           ${rec.cuisine ? `<div style="color:var(--text-beige);">${escapeHtml(rec.cuisine)}</div>` : ""}
           ${
-            rec.food_score != null || rec.ambience_score != null || rec.service_score != null || rec.value_score != null
-              ? `<div style="font-size:0.78rem; color:var(--amber-orange);">
-                  ${rec.food_score != null ? `Food ${escapeHtml(rec.food_score)}/5` : ""}
-                  ${rec.ambience_score != null ? ` • Ambience ${escapeHtml(rec.ambience_score)}/5` : ""}
-                  ${rec.service_score != null ? ` • Service ${escapeHtml(rec.service_score)}/5` : ""}
-                  ${rec.value_score != null ? ` • Value ${escapeHtml(rec.value_score)}/5` : ""}
+            hasAspects
+              ? `<div class="chat-aspect-grid">
+                  ${aspectPill(getI18nText("card_food"), rec.food_score)}
+                  ${aspectPill(getI18nText("card_ambience"), rec.ambience_score)}
+                  ${aspectPill(getI18nText("card_service"), rec.service_score)}
+                  ${aspectPill(getI18nText("card_value"), rec.value_score)}
                 </div>`
               : ""
           }
-          ${rec.positive_evidence ? `<div>${escapeHtml(summarizeEvidenceText(rec.positive_evidence, 150))}</div>` : ""}
-          ${rec.negative_evidence ? `<div style="color:var(--peach-coral);">Caution: ${escapeHtml(summarizeEvidenceText(rec.negative_evidence, 130))}</div>` : ""}
+          ${rec.explanation ? `<div style="color:var(--text-cream);">${escapeHtml(cleanEvidenceText(rec.explanation))}</div>` : ""}
+          ${rec.positive_evidence ? `<div><strong>${escapeHtml(getI18nText("card_pos_evidence"))}:</strong> ${escapeHtml(summarizeEvidenceText(rec.positive_evidence, 150))}</div>` : ""}
+          ${rec.negative_evidence ? `<div style="color:var(--peach-coral);"><strong>${escapeHtml(getI18nText("card_neg_evidence"))}:</strong> ${escapeHtml(summarizeEvidenceText(rec.negative_evidence, 130))}</div>` : ""}
           ${mapsHtml}
-          <div class="chat-rec-actions">
-            <button type="button" class="btn btn-soft btn-sm chat-explore-btn" data-idx="${idx}">Explore Restaurant</button>
-          </div>
+          ${
+            rec.vibe_dna
+              ? `<div class="chat-rec-actions">
+                  <button type="button" class="btn btn-soft btn-sm chat-explore-btn" data-idx="${idx}">Explore Restaurant</button>
+                </div>`
+              : ""
+          }
         </div>
       `;
     })
@@ -1199,24 +1253,32 @@ function renderChatRecommendations(data) {
 
 async function runChatRecommendationSearch() {
   const payload = buildChatRecommendPayload(chatState);
-  const typingNode = appendChatMessage("Searching customer reviews & AI recommendations...", "bot");
+  const typingNode = appendChatMessage(CHAT_PROGRESS_STEPS[0], "bot");
+  const stopProgress = startChatProgress(typingNode);
   if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = true;
 
   try {
-    const res = await fetch(`${API_BASE}/api/recommend`, {
+    const res = await fetch(`${API_BASE}/api/agentic/recommend`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    stopProgress();
     if (typingNode) typingNode.remove();
     renderChatRecommendations(data);
     chatState = createChatState();
-    const noMatches = !(data.recommendations && data.recommendations.length > 0);
+    const list = data.restaurants || data.recommendations || [];
+    const noMatches = list.length === 0;
     if (noMatches) {
       renderChatQuickReplies(
-        ["Occasions 🎉", "Explore by Mood ❤️", "Food & Cuisine 🍽️", "Budget 💰"],
+        [
+          getI18nText("chat_opt_occasions"),
+          getI18nText("chat_opt_mood"),
+          getI18nText("chat_opt_cuisine"),
+          getI18nText("chat_opt_budget"),
+        ],
         (c) => handleChatInteraction(c, c)
       );
     } else {
@@ -1226,6 +1288,7 @@ async function runChatRecommendationSearch() {
       });
     }
   } catch {
+    stopProgress();
     if (typingNode) typingNode.textContent = "Sorry, I couldn't fetch recommendations right now. Please try again.";
   } finally {
     if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = false;
@@ -1317,6 +1380,7 @@ function initChatbot() {
 
   el.chatbotForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (el.chatbotSendBtn && el.chatbotSendBtn.disabled) return;
     const msg = (el.chatbotInput.value || "").trim();
     if (!msg) return;
 
@@ -1336,7 +1400,8 @@ function initChatbot() {
 
     appendChatMessage(msg, "user");
     el.chatbotSendBtn.disabled = true;
-    const typingNode = appendChatMessage("Thinking...", "bot");
+    const typingNode = appendChatMessage(CHAT_PROGRESS_STEPS[0], "bot");
+    const stopProgress = startChatProgress(typingNode);
 
     try {
       const res = await fetch(`${API_BASE}/api/chat`, {
@@ -1346,174 +1411,31 @@ function initChatbot() {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      stopProgress();
       if (data.recommendations && data.recommendations.length > 0) {
-        if (typingNode) typingNode.textContent = "Here are the top evidence-grounded matches I found:";
+        if (typingNode) typingNode.textContent = data.reply ? data.reply.split("\n")[0] : "Here are the top evidence-grounded matches I found:";
         renderChatRecommendations(data);
       } else if (data.status === "insufficient_evidence" || data.status === "vibe_rescue" || data.status === "ok" || data.status === "fallback") {
         if (typingNode) typingNode.remove();
         renderChatRecommendations({ recommendations: [] });
         renderChatQuickReplies(
-          ["Occasions 🎉", "Explore by Mood ❤️", "Food & Cuisine 🍽️", "Budget 💰"],
+          [
+            getI18nText("chat_opt_occasions"),
+            getI18nText("chat_opt_mood"),
+            getI18nText("chat_opt_cuisine"),
+            getI18nText("chat_opt_budget"),
+          ],
           (c) => handleChatInteraction(c, c)
         );
       } else {
         if (typingNode) typingNode.textContent = data.reply || "No response received.";
       }
     } catch {
+      stopProgress();
       if (typingNode) typingNode.textContent = "Sorry, I couldn't reach VibeFinder right now. Please try again.";
     } finally {
       el.chatbotSendBtn.disabled = false;
       if (el.chatbotMessages) el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
-    }
-  });
-}
-
-const AGENTIC_DEFAULT_STEPS = [
-  { step_id: "coordinator", label: "1. Understanding user requirements" },
-  { step_id: "review_extraction", label: "2. Extracting restaurant reviews" },
-  { step_id: "food_analysis", label: "3. Analysing food quality" },
-  { step_id: "experience_analysis", label: "4. Analysing ambience and service" },
-  { step_id: "value_analysis", label: "5. Evaluating value for money" },
-  { step_id: "evidence_verification", label: "6. Verifying evidence" },
-  { step_id: "decision_ranking", label: "7. Generating final recommendations" },
-];
-
-function renderAgenticSteps(steps, isRunning = false) {
-  const panel = document.getElementById("agenticStepsPanel");
-  const list = document.getElementById("agenticStepsList");
-  if (!panel || !list) return;
-  panel.classList.remove("hidden");
-
-  if (isRunning) {
-    list.innerHTML = AGENTIC_DEFAULT_STEPS.map(
-      (s) => `
-        <li class="agentic-step-item status-running">
-          <div class="agentic-step-top">
-            <span>${escapeHtml(s.label)}</span>
-            <span class="agentic-step-badge">Running</span>
-          </div>
-          <span style="color:var(--text-beige);">Waiting for backend agent completion...</span>
-        </li>
-      `
-    ).join("");
-    return;
-  }
-
-  const byId = new Map((steps || []).map((s) => [s.step_id, s]));
-  list.innerHTML = AGENTIC_DEFAULT_STEPS.map((def, idx) => {
-    const actual = byId.get(def.step_id);
-    const status = actual ? actual.status : "skipped";
-    const msTxt = actual && actual.duration_ms ? `${actual.duration_ms} ms` : "";
-    const detail = actual ? actual.detail : "Not executed";
-    return `
-      <li class="agentic-step-item status-${escapeHtml(status)}">
-        <div class="agentic-step-top">
-          <span>${idx + 1}. ${escapeHtml(actual ? actual.label : def.label.replace(/^\d+\.\s*/, ""))}</span>
-          <span class="agentic-step-badge">${escapeHtml(status)}</span>
-        </div>
-        <span style="color:var(--text-beige);">${escapeHtml(detail)}${msTxt ? ` (${escapeHtml(msTxt)})` : ""}</span>
-      </li>
-    `;
-  }).join("");
-}
-
-function renderAgenticResults(data) {
-  const grid = document.getElementById("agenticResultsGrid");
-  const empty = document.getElementById("agenticEmptyState");
-  const meta = document.getElementById("agenticMetaSummary");
-  if (!grid || !empty) return;
-
-  if (meta && data.execution_metadata) {
-    const ms = data.execution_metadata.total_duration_ms;
-    meta.textContent = ms != null ? `Completed in ${ms} ms` : "";
-  }
-
-  const restaurants = data.restaurants || [];
-  if (restaurants.length === 0) {
-    grid.innerHTML = "";
-    empty.classList.remove("hidden");
-    if (data.status === "out_of_domain" || data.status === "greeting") {
-      empty.innerHTML = `<strong>VibeFinder Review Intelligence</strong><p style="margin:8px 0 0;">${escapeHtml(data.message || "Tell me your preferred cuisine, budget, or dining occasion.")}</p>`;
-    } else {
-      empty.innerHTML = `${buildChatNoResultsMarkup()}`;
-    }
-    return;
-  }
-
-  empty.classList.add("hidden");
-  grid.innerHTML = restaurants
-    .map((r) => {
-      const scoreBadge = (label, val) =>
-        `<div class="agentic-score-pill"><span>${escapeHtml(label)}</span><strong>${val != null ? `${escapeHtml(val)} / 5` : "N/A"}</strong></div>`;
-      const ratingTxt = r.rating != null ? `${r.rating} ★` : "Not rated";
-      const costTxt = r.cost != null ? `₹${r.cost} for two` : "Cost unavailable";
-      const locTxt = formatLocationDisplay({ address: r.address, location: r.location });
-      const mapsHtml = r.google_maps_url
-        ? `<a href="${escapeHtml(r.google_maps_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-maps btn-sm">📍 View on Google Maps</a>`
-        : "";
-      const posTxt = (r.positive_findings || []).map((x) => summarizeEvidenceText(x, 140)).join(" • ");
-      const negTxt = (r.negative_findings || []).map((x) => summarizeEvidenceText(x, 120)).join(" • ");
-
-      return `
-        <article class="agentic-card">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-            <div>
-              <h3 style="margin:0 0 4px; font-size:1.1rem;">${escapeHtml(r.name)}</h3>
-              <div style="font-size:0.84rem; color:var(--text-beige);">${escapeHtml(r.cuisine || "Cuisine unavailable")} • ${escapeHtml(ratingTxt)} • ${escapeHtml(costTxt)}</div>
-            </div>
-            <span class="agentic-step-badge">Confidence ${escapeHtml(Number(r.confidence || 0).toFixed(2))}</span>
-          </div>
-          <div style="font-size:0.83rem; color:var(--text-beige);">📍 ${escapeHtml(locTxt)}</div>
-          <div class="agentic-scores-grid">
-            ${scoreBadge("Food", r.food_score)}
-            ${scoreBadge("Ambience", r.ambience_score)}
-            ${scoreBadge("Service", r.service_score)}
-            ${scoreBadge("Value", r.value_score)}
-          </div>
-          <div style="font-size:0.86rem; color:var(--text-cream);">${escapeHtml(cleanEvidenceText(r.explanation))}</div>
-          ${posTxt ? `<div class="evidence-box evidence-pos"><strong>Positive Findings</strong>${escapeHtml(posTxt)}</div>` : ""}
-          ${negTxt ? `<div class="evidence-box evidence-neg"><strong>Caution Findings</strong>${escapeHtml(negTxt)}</div>` : ""}
-          ${mapsHtml}
-        </article>
-      `;
-    })
-    .join("");
-}
-
-function initAgenticIntelligence() {
-  const form = document.getElementById("agenticForm");
-  const input = document.getElementById("agenticQueryInput");
-  const runBtn = document.getElementById("agenticRunBtn");
-  const empty = document.getElementById("agenticEmptyState");
-  if (!form || !input || !runBtn) return;
-
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const query = (input.value || "").trim();
-    if (!query) return;
-
-    runBtn.disabled = true;
-    if (empty) empty.classList.add("hidden");
-    renderAgenticSteps([], true);
-
-    try {
-      const res = await fetch(`${API_BASE}/api/agentic/recommend`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, top_k: 3, language: state.language || "en" }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      renderAgenticSteps(data.steps || [], false);
-      renderAgenticResults(data);
-    } catch {
-      renderAgenticSteps([], false);
-      if (empty) {
-        empty.classList.remove("hidden");
-        empty.textContent = "Unable to complete multi-agent analysis right now. Please try again.";
-      }
-    } finally {
-      runBtn.disabled = false;
     }
   });
 }
@@ -1524,7 +1446,6 @@ if (typeof document !== "undefined") {
     initScrollEffects();
     initNavigation();
     initInteractions();
-    initAgenticIntelligence();
     loadFilters();
   });
 }

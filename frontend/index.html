@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=18" />
+  <link rel="stylesheet" href="/static/styles.css?v=23" />
 </head>
 <body>
   <!-- Sticky Navigation -->
@@ -301,17 +301,9 @@
       </div>
     </section>
 
-    <!-- Search Results & Recommendations -->
+    <!-- Search Filters & Recommendations -->
     <section class="section results-section" id="results">
       <div class="container">
-        <div class="section-header" data-reveal>
-          <span class="section-eyebrow" data-i18n="results_eyebrow">Personalized &amp; Evidence-Backed</span>
-          <h2 class="section-title" data-i18n="results_title">Discover Places Worth Experiencing</h2>
-          <p class="section-desc" data-i18n="results_desc">
-            Up to three grounded recommendations—complete with positive and negative customer review signals.
-          </p>
-        </div>
-
         <!-- Unified Compact Filter & Location Control Panel -->
         <div class="controls-panel" id="controlsPanel" data-reveal>
           <div class="filter-bar" id="filterBar">
@@ -413,17 +405,6 @@
           </div>
         </div>
 
-        <!-- Compact Empty Initial State (No Fake Restaurant Cards) -->
-        <div class="empty-state" id="emptyState">
-          <div class="empty-icon-ring" aria-hidden="true">✨</div>
-          <div>
-            <h3 data-i18n="empty_title">Let's find your vibe</h3>
-            <p data-i18n="empty_desc">
-              Describe your ideal dining experience above, select an occasion or mood, or apply filters to discover up to 3 evidence-grounded restaurants.
-            </p>
-          </div>
-        </div>
-
         <!-- Dedicated Out-of-Domain Fallback State -->
         <div class="out-of-domain-state hidden" id="outOfDomainState" aria-live="polite">
           <div class="ood-illustration" aria-hidden="true">
@@ -518,47 +499,6 @@
       </div>
     </section>
 
-    <!-- Multi-Agent Review Intelligence -->
-    <section class="section agentic-section" id="multi-agent-intelligence">
-      <div class="container">
-        <div class="section-header" data-reveal>
-          <span class="section-eyebrow" data-i18n="agentic_eyebrow">7-Agent Collaboration</span>
-          <h2 class="section-title" data-i18n="agentic_title">Multi-Agent Review Intelligence</h2>
-          <p class="section-desc" data-i18n="agentic_desc">
-            Specialised agents independently extract reviews, score food, ambience, service, and value, verify every claim against source evidence, and rank verified matches.
-          </p>
-        </div>
-
-        <form class="agentic-form-card" id="agenticForm" novalidate>
-          <div class="agentic-input-row">
-            <label for="agenticQueryInput" class="sr-only">Describe your restaurant requirements</label>
-            <input
-              type="text"
-              id="agenticQueryInput"
-              maxlength="500"
-              placeholder="e.g. Compare birthday restaurants with great food, cozy ambience, and good value under 1200"
-              data-i18n-placeholder="agentic_placeholder"
-              autocomplete="off"
-            />
-            <button type="submit" class="btn btn-primary" id="agenticRunBtn" data-i18n="agentic_btn">
-              Run Multi-Agent Analysis
-            </button>
-          </div>
-        </form>
-
-        <div class="agentic-steps-panel hidden" id="agenticStepsPanel" aria-live="polite">
-          <div class="agentic-steps-head">
-            <strong>Agent Execution Pipeline</strong>
-            <span id="agenticMetaSummary"></span>
-          </div>
-          <ol class="agentic-steps-list" id="agenticStepsList"></ol>
-        </div>
-
-        <div class="agentic-empty-state hidden" id="agenticEmptyState" aria-live="polite"></div>
-        <div class="agentic-results-grid" id="agenticResultsGrid"></div>
-      </div>
-    </section>
-
     <!-- How VibeFinder Works -->
     <section class="section how-section" id="how-it-works">
       <div class="container">
@@ -622,15 +562,18 @@
       type="button"
       class="chatbot-fab"
       id="chatbotToggleBtn"
-      aria-label="Need help? Ask VibeFinder"
+      aria-label="Chat with VibeFinder"
       aria-expanded="false"
-      title="Need help? Ask VibeFinder"
-      data-tooltip="Need help? Ask VibeFinder"
+      title="Chat with VibeFinder"
+      data-tooltip="Chat with VibeFinder"
     >
-      <svg viewBox="0 0 32 32" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <path d="M5 7.5C5 5.84 6.34 4.5 8 4.5H24C25.66 4.5 27 5.84 27 7.5V19.5C27 21.16 25.66 22.5 24 22.5H13.5L7.5 27.5V22.5H8C6.34 22.5 5 21.16 5 19.5V7.5Z" fill="#FFF4E6" fill-opacity="0.16" stroke="#FFF4E6" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M12.5 9V13.5C12.5 14.33 13.17 15 14 15V18.5M14 9V12.5M15.5 9V13.5C15.5 14.33 14.83 15 14 15" stroke="#F5B841" stroke-width="1.6" stroke-linecap="round"/>
-        <path d="M19.5 9C20.7 10.4 20.7 12.6 19.5 14V18.5" stroke="#F5B841" stroke-width="1.6" stroke-linecap="round"/>
+      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M12 8V4H8" />
+        <rect width="16" height="12" x="4" y="8" rx="2" />
+        <path d="M2 14h2" />
+        <path d="M20 14h2" />
+        <path d="M15 13v2" />
+        <path d="M9 13v2" />
       </svg>
     </button>
 
@@ -675,12 +618,23 @@ I'm your AI restaurant assistant. What are you looking for today?
           data-i18n-placeholder="chat_input_placeholder"
           autocomplete="off"
         />
-        <button type="submit" class="btn btn-primary btn-sm chatbot-send" id="chatbotSendBtn" data-i18n="chat_send">Send</button>
+        <button
+          type="submit"
+          class="chatbot-send"
+          id="chatbotSendBtn"
+          title="Send message"
+          aria-label="Send message"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M21.4 3.6L10.3 14.7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M21.4 3.6L14.5 20.6L10.3 14.7L3.4 10.5L21.4 3.6Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+        </button>
       </form>
     </section>
   </div>
 
   <script src="/static/i18n.js?v=1"></script>
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/app.js?v=20"></script>
 </body>
 </html>

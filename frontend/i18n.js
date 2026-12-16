@@ -71,7 +71,7 @@
       vibe_rescue_title: "Vibe Rescue",
       chat_title: "VibeFinder Assistant",
       chat_subtitle: "Interactive Restaurant Discovery",
-      chat_tooltip: "Need help? Ask VibeFinder",
+      chat_tooltip: "Chat with VibeFinder",
       chat_back: "← Back",
       chat_reset: "Start Over",
       chat_send: "Send",

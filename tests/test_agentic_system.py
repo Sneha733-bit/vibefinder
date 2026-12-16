@@ -393,6 +393,17 @@ def test_agentic_api_and_chatbot_comparison_and_frontend_html() -> None:
         assert len(cmp_body["recommendations"]) == 1
         assert cmp_body["recommendations"][0]["food_score"] is not None
 
+        chat_kn = client.post(
+            "/api/chat",
+            json={"message": "ಒಳ್ಳೆಯ ಊಟ ಮತ್ತು ಸುಂದರವಾದ ವಾತಾವರಣ ಇರುವ ರೆಸ್ಟೋರೆಂಟ್ ಹುಡುಕಿ.", "language": "kn"},
+        )
+        assert chat_kn.status_code == 200
+        kn_body = chat_kn.json()
+        assert kn_body["status"] == "ok"
+        assert kn_body["language"] == "kn"
+        assert kn_body["recommendations"][0]["food_score"] is not None
+        assert kn_body["recommendations"][0]["ambience_score"] is not None
+
     # Missing Chroma collection returns 503 cleanly
     class _BrokenRetriever:
         def retrieve(self, **kwargs):
@@ -405,7 +416,8 @@ def test_agentic_api_and_chatbot_comparison_and_frontend_html() -> None:
         assert err_res.status_code == 503
 
     html = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
-    assert "Multi-Agent Review Intelligence" in html
-    assert 'id="agenticForm"' in html
-    assert 'id="agenticStepsPanel"' in html
-    assert 'id="agenticResultsGrid"' in html
+    assert 'id="multi-agent-intelligence"' not in html
+    assert 'id="agenticForm"' not in html
+    assert 'id="agenticStepsPanel"' not in html
+    assert 'id="chatbotPanel"' in html
+    assert html.count('id="chatbotToggleBtn"') == 1

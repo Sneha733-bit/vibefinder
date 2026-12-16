@@ -35,7 +35,7 @@ def test_chatbot_html_starts_closed_with_required_copy() -> None:
     """Chatbot panel starts hidden (never auto-opens) with welcome message, 4 cards, and Back/Start Over."""
     html = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
     assert 'id="chatbotToggleBtn"' in html
-    assert 'data-tooltip="Need help? Ask VibeFinder"' in html
+    assert 'data-tooltip="Chat with VibeFinder"' in html
     assert 'class="chatbot-panel hidden" id="chatbotPanel"' in html
     assert 'aria-hidden="true"' in html
     assert "Hi! Welcome to VibeFinder! 👋" in html

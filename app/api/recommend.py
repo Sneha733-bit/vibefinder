@@ -476,124 +476,69 @@ async def chat_with_vibefinder(
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     retriever = _get_retriever(request, settings)
 
-    # Route multi-aspect comparison queries through Multi-Agent Review Intelligence
+    # Route all valid restaurant discovery queries through the 7-agent orchestrator
     from app.agents.coordinator import CoordinatorAgent
     from app.models.agentic import AgenticRecommendRequest
     from app.services.agent_orchestrator import AgentOrchestrator
 
+    db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
+    orch = getattr(request.app.state, "agent_orchestrator", None) or AgentOrchestrator(
+        retriever=retriever,
+        settings=settings,
+        sqlite_db_path=db_path,
+    )
     plan = CoordinatorAgent().create_plan(query=msg, language=lang, settings=settings)
-    if plan.is_comparison_query:
-        db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
-        orch = getattr(request.app.state, "agent_orchestrator", None) or AgentOrchestrator(
-            retriever=retriever,
-            settings=settings,
-            sqlite_db_path=db_path,
-        )
-        agentic_resp = orch.run(AgenticRecommendRequest(query=msg, occasion=plan.occasion, top_k=3, language=lang))
-        if agentic_resp.status == "no_matches":
-            return ChatResponse(
-                status="insufficient_evidence",
-                language=lang,
-                reply=agentic_resp.message or msg_t(lang, "no_matches"),
-                recommendations=[],
-            )
-        if agentic_resp.status == "success" and agentic_resp.restaurants:
-            agent_recs: List[Dict[str, Any]] = []
-            lines = [msg_t(lang, "chat_cmp_intro")]
-            for r in agentic_resp.restaurants:
-                lines.append(f"• {r.name} — {r.explanation}")
-                agent_recs.append(
-                    {
-                        "restaurant_id": r.restaurant_id,
-                        "restaurant_name": r.name,
-                        "rating": r.rating,
-                        "cost": r.cost,
-                        "cuisine": r.cuisine,
-                        "location": r.location,
-                        "address": r.address,
-                        "positive_evidence": r.positive_findings[0] if r.positive_findings else r.explanation,
-                        "negative_evidence": r.negative_findings[0] if r.negative_findings else None,
-                        "food_score": r.food_score,
-                        "ambience_score": r.ambience_score,
-                        "service_score": r.service_score,
-                        "value_score": r.value_score,
-                        "confidence": r.confidence,
-                        "explanation": r.explanation,
-                    }
-                )
-            return ChatResponse(
-                status="ok",
-                language=lang,
-                reply="\n".join(lines),
-                recommendations=agent_recs,
-            )
+    agentic_resp = orch.run(
+        AgenticRecommendRequest(query=msg, occasion=plan.occasion, top_k=3, language=lang)
+    )
 
-    guarded_service = _get_guarded_service(request, settings)
-    occasion = _detect_occasion_from_message(msg)
-    retrieval_query = plan.retrieval_query or translate_query_to_english_for_retrieval(msg, lang, settings=settings)
-
-    try:
-        retrieval_response = retriever.retrieve(
-            query=retrieval_query,
-            occasion=occasion,
-            top_k=3,
-            overfetch_k=50,
-            min_similarity=settings.SIMILARITY_THRESHOLD,
-        )
-    except CollectionNotFoundError:
+    if agentic_resp.status == "error":
         return ChatResponse(
             status="error",
             language=lang,
             reply="The restaurant search index is temporarily unavailable. Please try again shortly.",
+            recommendations=[],
         )
 
-    try:
-        rec_resp = guarded_service.recommend(
-            user_query=msg,
-            occasion=occasion,
-            retrieval_response=retrieval_response,
-            language=lang,
-        )
-    except TypeError:
-        rec_resp = guarded_service.recommend(
-            user_query=msg,
-            occasion=occasion,
-            retrieval_response=retrieval_response,
-        )
-    db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
-    rec_resp = enrich_locations_from_sqlite(rec_resp, db_path)
-
-    if not rec_resp.recommendations:
-        alts = rec_resp.vibe_rescue.alternatives if rec_resp.vibe_rescue else []
-        if alts:
-            lines = [
-                f"I couldn't find a strong match, but here are {len(alts)} closest option(s) from dataset reviews:"
-            ]
-            for a in alts[:3]:
-                r_txt = f"{a.rating}★" if a.rating is not None else "Not rated"
-                lines.append(f"• {a.restaurant_name} ({a.location or 'Area N/A'}, {r_txt}) — {a.mismatch_explanation}")
-            return ChatResponse(status="vibe_rescue", reply="\n".join(lines))
-
-        reason = rec_resp.insufficient_evidence_reason or "I couldn't find enough restaurant review evidence for that."
+    if agentic_resp.status == "no_matches" or not agentic_resp.restaurants:
         return ChatResponse(
             status="insufficient_evidence",
-            reply=f"{reason} Try asking about a cuisine, occasion (like Birthday or Date night), or area.",
+            language=lang,
+            reply=agentic_resp.message or msg_t(lang, "no_matches"),
+            recommendations=[],
         )
 
-    lines = ["Here are the top evidence-grounded matches I found:"]
-    compact_recs: List[Dict[str, Any]] = []
-    for rec in rec_resp.recommendations[:3]:
-        rating_txt = f"{rec.rating}★" if rec.rating is not None else "Not rated"
-        cost_txt = f"₹{rec.cost} for two" if rec.cost is not None else "Cost N/A"
-        loc_txt = rec.address or rec.location or "Location N/A"
-        lines.append(f"• {rec.restaurant_name} ({rating_txt}, {cost_txt}) — {loc_txt}. {rec.match_reason}")
-        compact_recs.append(rec.model_dump(exclude={"source_chunk_ids"}))
-
-    if rec_resp.status == "fallback":
-        lines.append("(Generated using deterministic dataset evidence while AI summary was unavailable.)")
-
+    agent_recs: List[Dict[str, Any]] = []
+    intro = msg_t(lang, "chat_cmp_intro") if plan.is_comparison_query else msg_t(lang, "chat_intro")
+    lines = [intro]
+    for r in agentic_resp.restaurants:
+        lines.append(f"• {r.name} — {r.explanation}")
+        agent_recs.append(
+            {
+                "restaurant_id": r.restaurant_id,
+                "restaurant_name": r.name,
+                "rating": r.rating,
+                "cost": r.cost,
+                "cuisine": r.cuisine,
+                "location": r.location,
+                "address": r.address,
+                "positive_evidence": r.positive_findings[0] if r.positive_findings else r.explanation,
+                "negative_evidence": r.negative_findings[0] if r.negative_findings else None,
+                "positive_findings": r.positive_findings,
+                "negative_findings": r.negative_findings,
+                "aspect_assessments": r.aspect_assessments,
+                "food_score": r.food_score,
+                "ambience_score": r.ambience_score,
+                "service_score": r.service_score,
+                "value_score": r.value_score,
+                "confidence": r.confidence,
+                "explanation": r.explanation,
+                "google_maps_url": r.google_maps_url,
+            }
+        )
     return ChatResponse(
-        status=rec_resp.status,
+        status="ok",
+        language=lang,
         reply="\n".join(lines),
-        recommendations=compact_recs,
+        recommendations=agent_recs,
     )
