@@ -421,3 +421,70 @@ def test_agentic_api_and_chatbot_comparison_and_frontend_html() -> None:
     assert 'id="agenticStepsPanel"' not in html
     assert 'id="chatbotPanel"' in html
     assert html.count('id="chatbotToggleBtn"') == 1
+
+
+def test_bounded_ttl_cache_and_orchestrator_cache_hit_timings() -> None:
+    """BoundedTTLCache respects TTL/eviction and AgentOrchestrator records stage timings and cache hits."""
+    from app.services.cache import BoundedTTLCache, build_cache_key
+
+    cache = BoundedTTLCache(max_entries=2, ttl_seconds=60.0)
+    k1 = build_cache_key("q1", {"cost": 500})
+    k2 = build_cache_key("q2", {"cost": 800})
+    k3 = build_cache_key("q3", {"cost": 1000})
+
+    cache.set(k1, "v1")
+    cache.set(k2, "v2")
+    assert cache.get(k1) == "v1"
+    cache.set(k3, "v3")  # evicts least-recently-used k2
+    assert cache.get(k2) is None
+    assert cache.get(k1) == "v1"
+    assert cache.get(k3) == "v3"
+
+    r1 = RestaurantRetrievalResult(
+        restaurant_id="r1",
+        restaurant_name="Amber Kitchen",
+        location="Koramangala",
+        cuisine="North Indian",
+        cost=900,
+        rating=4.3,
+        best_similarity=0.87,
+        matched_chunk_count=1,
+        has_sufficient_evidence=True,
+        review_chunks=[
+            RetrievedChunk(
+                chunk_id="c1",
+                chunk_type="review_evidence",
+                document="Delicious North Indian food, cozy ambience, attentive service, and good value for money.",
+                sentiment_bucket="positive",
+                cosine_distance=0.13,
+                cosine_similarity=0.87,
+            )
+        ],
+    )
+
+    class _CountingRetriever:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def retrieve(self, **kwargs):
+            self.calls += 1
+            return RetrievalResponse(status="ok", query_used=kwargs.get("query", ""), results=[r1])
+
+    retriever = _CountingRetriever()
+    app = create_app(settings=Settings(_env_file=None, GROQ_API_KEY=None))
+    app.state.retriever = retriever
+
+    with TestClient(app) as client:
+        first = client.post("/api/agentic/recommend", json={"query": "birthday dinner with good food"})
+        assert first.status_code == 200
+        first_meta = first.json()["execution_metadata"]
+        assert first_meta["cache_hit"] is False
+        assert "stage_timings_ms" in first_meta
+        assert first_meta["llm_calls"] == 0
+
+        second = client.post("/api/agentic/recommend", json={"query": "birthday dinner with good food"})
+        assert second.status_code == 200
+        second_meta = second.json()["execution_metadata"]
+        assert second_meta["cache_hit"] is True
+        assert retriever.calls == 1
+

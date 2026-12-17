@@ -38,6 +38,19 @@ class DecisionAndRankingAgent:
 
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or get_settings()
+        self._groq_client = None
+
+    def _get_groq_client(self):
+        if self._groq_client is None:
+            from groq import Groq
+
+            api_key = self.settings.GROQ_API_KEY.get_secret_value() if self.settings.GROQ_API_KEY else ""
+            self._groq_client = Groq(
+                api_key=api_key,
+                timeout=min(self.settings.GROQ_TIMEOUT_SECONDS, 4.5),
+                max_retries=0,
+            )
+        return self._groq_client
 
     def _compute_weighted_score(
         self,
@@ -106,16 +119,19 @@ class DecisionAndRankingAgent:
         self,
         plan: CoordinatorPlan,
         ranked: List[AgenticRestaurantResult],
-    ) -> List[AgenticRestaurantResult]:
-        """Optionally generate concise natural-language explanations via Groq when configured."""
+    ) -> tuple[List[AgenticRestaurantResult], int, float]:
+        """Optionally generate concise natural-language explanations via Groq when needed."""
         if not ranked or not self.settings.is_groq_configured:
-            return ranked
+            return ranked, 0, 0.0
+        # Deterministic explanations are already localized and grounded; only invoke Groq
+        # when comparison synthesis is requested.
+        if not plan.is_comparison_query:
+            return ranked, 0, 0.0
 
+        import time
+        t0 = time.perf_counter()
         try:
-            from groq import Groq
-
-            api_key = self.settings.GROQ_API_KEY.get_secret_value() if self.settings.GROQ_API_KEY else ""
-            client = Groq(api_key=api_key, timeout=min(self.settings.GROQ_TIMEOUT_SECONDS, 10.0))
+            client = self._get_groq_client()
             compact_input = [
                 {
                     "restaurant_id": r.restaurant_id,
@@ -125,7 +141,7 @@ class DecisionAndRankingAgent:
                     "service_score": r.service_score,
                     "value_score": r.value_score,
                     "confidence": r.confidence,
-                    "positive_findings": r.positive_findings[:2],
+                    "positive_findings": r.positive_findings[:1],
                     "negative_findings": r.negative_findings[:1],
                 }
                 for r in ranked
@@ -134,7 +150,8 @@ class DecisionAndRankingAgent:
             completion = client.chat.completions.create(
                 model=self.settings.GROQ_MODEL,
                 temperature=0.2,
-                max_tokens=420,
+                max_tokens=1200,
+                response_format={"type": "json_object"},
                 messages=[
                     {
                         "role": "system",
@@ -168,7 +185,7 @@ class DecisionAndRankingAgent:
                             item.explanation = safe[:260]
         except Exception as exc:
             logger.warning("Groq explanation synthesis skipped; using deterministic explanations: %s", exc)
-        return ranked
+        return ranked, 1, round((time.perf_counter() - t0) * 1000, 2)
 
     def decide(
         self,
@@ -234,4 +251,7 @@ class DecisionAndRankingAgent:
 
         scored.sort(key=lambda r: (r.overall_score, r.confidence), reverse=True)
         selected = scored[:top_k]
-        return self._maybe_refine_explanations_with_groq(plan, selected)
+        refined, llm_calls, groq_ms = self._maybe_refine_explanations_with_groq(plan, selected)
+        self.last_llm_calls = llm_calls
+        self.last_groq_ms = groq_ms
+        return refined

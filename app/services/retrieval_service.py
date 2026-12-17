@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 import numpy as np
 from pydantic import BaseModel, Field, ValidationError
 
+from app.services.cache import BoundedTTLCache, build_cache_key
 from app.services.embedding_service import (
     DEFAULT_EMBEDDING_MODEL,
     EXPECTED_EMBEDDING_DIM,
@@ -185,6 +186,7 @@ class SemanticRetriever:
         self._embedding_service = embedding_service
         self._embed_fn = embed_fn
         self.expected_dim = expected_dim
+        self._retrieval_cache = BoundedTTLCache(max_entries=128, ttl_seconds=300.0)
 
     def _get_collection(self):
         if self._collection is None:
@@ -259,6 +261,19 @@ class SemanticRetriever:
                 results=[],
             )
 
+        cache_key = build_cache_key(
+            "retrieval",
+            clean_query.lower(),
+            clean_occasion.lower() if clean_occasion else None,
+            validated_filters.model_dump() if validated_filters else None,
+            top_k,
+            overfetch_k,
+            min_similarity,
+        )
+        cached_resp = self._retrieval_cache.get(cache_key)
+        if cached_resp is not None:
+            return cached_resp
+
         # Build query string; occasion expands semantic intent without acting as verified fact
         query_parts = [clean_query] if clean_query else []
         if clean_occasion:
@@ -280,7 +295,9 @@ class SemanticRetriever:
 
         query_vec = self._embed_query(query_used)
         where_clause = build_chroma_where_filter(validated_filters)
-        n_results = min(max(overfetch_k, top_k * 5), total_in_col)
+        has_text_filter = bool(validated_filters and (validated_filters.location or validated_filters.cuisine))
+        effective_overfetch = overfetch_k if has_text_filter else min(overfetch_k, max(top_k * 5, 25))
+        n_results = min(max(effective_overfetch, top_k * 5), total_in_col)
 
         query_kwargs: Dict[str, Any] = {
             "query_embeddings": query_vec.tolist(),
@@ -401,7 +418,7 @@ class SemanticRetriever:
         top_results = candidates[:top_k]
 
         if top_results[0].best_similarity < min_similarity:
-            return RetrievalResponse(
+            resp = RetrievalResponse(
                 status="low_similarity",
                 query_used=query_used,
                 occasion=clean_occasion,
@@ -410,8 +427,10 @@ class SemanticRetriever:
                 message="Retrieved matches have low semantic similarity to your request.",
                 results=top_results,
             )
+            self._retrieval_cache.set(cache_key, resp)
+            return resp
 
-        return RetrievalResponse(
+        resp = RetrievalResponse(
             status="ok",
             query_used=query_used,
             occasion=clean_occasion,
@@ -419,3 +438,5 @@ class SemanticRetriever:
             ignored_filters=ignored_filters,
             results=top_results,
         )
+        self._retrieval_cache.set(cache_key, resp)
+        return resp

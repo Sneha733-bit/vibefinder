@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 import re
 import sqlite3
+import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
 from app.models.recommendation import VALID_OCCASIONS, RecommendationResponse
+from app.services.cache import BoundedTTLCache, build_cache_key
 from app.services.guardrails import GuardedRecommendationService
 from app.services.i18n import (
     contains_multilingual_dining_intent,
@@ -278,12 +280,21 @@ def _is_out_of_domain_query(
     return False
 
 
+def _get_recommend_cache(request: Request) -> BoundedTTLCache:
+    cache = getattr(request.app.state, "recommend_cache", None)
+    if cache is None:
+        cache = BoundedTTLCache(max_entries=128, ttl_seconds=180.0)
+        request.app.state.recommend_cache = cache
+    return cache
+
+
 @router.post("/recommend", response_model=RecommendationResponse)
 async def recommend_restaurants(
     payload: RecommendRequest,
     request: Request,
 ) -> RecommendationResponse:
     """Retrieve semantic evidence from ChromaDB and return up to 3 guarded recommendations."""
+    t_total = time.perf_counter()
     lang = normalize_language(payload.language)
     if _is_out_of_domain_query(payload.query, payload.occasion, payload.filters):
         return RecommendationResponse(
@@ -295,11 +306,34 @@ async def recommend_restaurants(
             insufficient_evidence_reason=msg_t(lang, "out_of_domain"),
         )
 
+    cache = _get_recommend_cache(request)
+    cache_key = build_cache_key(
+        "recommend",
+        (payload.query or "").strip().lower(),
+        (payload.occasion or "").strip().lower() or None,
+        payload.filters.model_dump() if payload.filters else None,
+        payload.top_k,
+        lang,
+    )
+    cached_resp = cache.get(cache_key)
+    if cached_resp is not None:
+        logger.info(
+            "recommend_timing status=%s total_ms=%.2f cache_hit=True lang=%s",
+            cached_resp.status,
+            round((time.perf_counter() - t_total) * 1000, 2),
+            lang,
+        )
+        return cached_resp
+
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     retriever = _get_retriever(request, settings)
     guarded_service = _get_guarded_service(request, settings)
-    retrieval_query = translate_query_to_english_for_retrieval(payload.query, lang, settings=settings)
 
+    t_trans = time.perf_counter()
+    retrieval_query = translate_query_to_english_for_retrieval(payload.query, lang, settings=settings)
+    translate_ms = round((time.perf_counter() - t_trans) * 1000, 2)
+
+    t_ret = time.perf_counter()
     try:
         retrieval_response = retriever.retrieve(
             query=retrieval_query,
@@ -320,7 +354,9 @@ async def recommend_restaurants(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Restaurant search index is currently unavailable. Please try again later.",
         ) from exc
+    retrieve_ms = round((time.perf_counter() - t_ret) * 1000, 2)
 
+    t_rec = time.perf_counter()
     try:
         resp = guarded_service.recommend(
             user_query=payload.query,
@@ -334,8 +370,26 @@ async def recommend_restaurants(
             occasion=payload.occasion,
             retrieval_response=retrieval_response,
         )
+    recommend_ms = round((time.perf_counter() - t_rec) * 1000, 2)
+
+    t_sql = time.perf_counter()
     db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
-    return enrich_locations_from_sqlite(resp, db_path)
+    enriched = enrich_locations_from_sqlite(resp, db_path)
+    sqlite_ms = round((time.perf_counter() - t_sql) * 1000, 2)
+    total_ms = round((time.perf_counter() - t_total) * 1000, 2)
+
+    logger.info(
+        "recommend_timing status=%s total_ms=%.2f cache_hit=False translate_ms=%.2f retrieve_ms=%.2f recommend_ms=%.2f sqlite_ms=%.2f lang=%s",
+        enriched.status,
+        total_ms,
+        translate_ms,
+        retrieve_ms,
+        recommend_ms,
+        sqlite_ms,
+        lang,
+    )
+    cache.set(cache_key, enriched)
+    return enriched
 
 
 _HELP_KEYWORDS = (

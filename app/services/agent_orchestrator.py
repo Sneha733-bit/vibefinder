@@ -27,6 +27,7 @@ from app.models.agentic import (
     ReviewExtractionResult,
     VerifiedRestaurantEvidence,
 )
+from app.services.cache import BoundedTTLCache, build_cache_key
 from app.services.guardrails import fix_mojibake
 from app.services.i18n import msg_t
 from app.services.retrieval_service import CollectionNotFoundError, SemanticRetriever
@@ -100,6 +101,8 @@ class AgentOrchestrator:
         self.value_agent = ValueIntelligenceAgent()
         self.evidence_verifier = EvidenceVerificationAgent()
         self.decision_agent = DecisionAndRankingAgent(settings=self.settings)
+        self._response_cache = BoundedTTLCache(max_entries=128, ttl_seconds=180.0)
+        self._pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="vibefinder_agent")
 
     def _run_with_retry(self, fn: Callable[[], Any]) -> Any:
         last_exc: Optional[Exception] = None
@@ -172,6 +175,34 @@ class AgentOrchestrator:
                 agent_summary={"coordinator": "Out-of-domain redirect"},
                 execution_metadata={"total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2)},
                 steps=steps,
+            )
+
+        cache_key = build_cache_key(
+            "agentic",
+            (request.query or "").strip().lower(),
+            (request.occasion or "").strip().lower() or None,
+            request.filters,
+            request.top_k,
+            request.priorities,
+            plan.language,
+        )
+        cached_resp = self._response_cache.get(cache_key)
+        if cached_resp is not None:
+            total_ms = round((time.perf_counter() - pipeline_t0) * 1000, 2)
+            logger.info(
+                "agentic_pipeline_timing status=%s total_ms=%.2f cache_hit=True llm_calls=0 groq_ms=0.00 lang=%s",
+                cached_resp.status,
+                total_ms,
+                plan.language,
+            )
+            return cached_resp.model_copy(
+                update={
+                    "execution_metadata": {
+                        **cached_resp.execution_metadata,
+                        "cache_hit": True,
+                        "total_duration_ms": total_ms,
+                    }
+                }
             )
 
         # Step 2: Review Extraction Agent
@@ -251,30 +282,29 @@ class AgentOrchestrator:
         t_aspects = time.perf_counter()
         food_failures = exp_failures = val_failures = 0
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            food_futs = {c.restaurant_id: pool.submit(self.food_agent.analyze, c, plan.language) for c in candidates}
-            exp_futs = {c.restaurant_id: pool.submit(self.experience_agent.analyze, c, plan.language) for c in candidates}
-            val_futs = {c.restaurant_id: pool.submit(self.value_agent.analyze, c, plan) for c in candidates}
+        food_futs = {c.restaurant_id: self._pool.submit(self.food_agent.analyze, c, plan.language) for c in candidates}
+        exp_futs = {c.restaurant_id: self._pool.submit(self.experience_agent.analyze, c, plan.language) for c in candidates}
+        val_futs = {c.restaurant_id: self._pool.submit(self.value_agent.analyze, c, plan) for c in candidates}
 
-            for c in candidates:
-                rid = c.restaurant_id
-                try:
-                    aspects_by_id[rid]["food"] = food_futs[rid].result(timeout=self.agent_timeout_seconds)
-                except (FuturesTimeoutError, Exception) as exc:
-                    food_failures += 1
-                    aspects_by_id[rid]["food"] = self._safe_aspect_fallback(rid, self.food_agent.name, type(exc).__name__)
+        for c in candidates:
+            rid = c.restaurant_id
+            try:
+                aspects_by_id[rid]["food"] = food_futs[rid].result(timeout=self.agent_timeout_seconds)
+            except (FuturesTimeoutError, Exception) as exc:
+                food_failures += 1
+                aspects_by_id[rid]["food"] = self._safe_aspect_fallback(rid, self.food_agent.name, type(exc).__name__)
 
-                try:
-                    aspects_by_id[rid]["experience"] = exp_futs[rid].result(timeout=self.agent_timeout_seconds)
-                except (FuturesTimeoutError, Exception) as exc:
-                    exp_failures += 1
-                    aspects_by_id[rid]["experience"] = self._safe_aspect_fallback(rid, self.experience_agent.name, type(exc).__name__)
+            try:
+                aspects_by_id[rid]["experience"] = exp_futs[rid].result(timeout=self.agent_timeout_seconds)
+            except (FuturesTimeoutError, Exception) as exc:
+                exp_failures += 1
+                aspects_by_id[rid]["experience"] = self._safe_aspect_fallback(rid, self.experience_agent.name, type(exc).__name__)
 
-                try:
-                    aspects_by_id[rid]["value"] = val_futs[rid].result(timeout=self.agent_timeout_seconds)
-                except (FuturesTimeoutError, Exception) as exc:
-                    val_failures += 1
-                    aspects_by_id[rid]["value"] = self._safe_aspect_fallback(rid, self.value_agent.name, type(exc).__name__)
+            try:
+                aspects_by_id[rid]["value"] = val_futs[rid].result(timeout=self.agent_timeout_seconds)
+            except (FuturesTimeoutError, Exception) as exc:
+                val_failures += 1
+                aspects_by_id[rid]["value"] = self._safe_aspect_fallback(rid, self.value_agent.name, type(exc).__name__)
 
         aspect_ms = round((time.perf_counter() - t_aspects) * 1000, 2)
         steps.extend(
@@ -347,8 +377,21 @@ class AgentOrchestrator:
             )
         )
 
+        llm_calls = int(getattr(self.decision_agent, "last_llm_calls", 0) or 0)
+        groq_ms = round(float(getattr(self.decision_agent, "last_groq_ms", 0.0) or 0.0), 2)
+        stage_timings = {s.step_id: s.duration_ms for s in steps}
+
         if not ranked:
-            return AgenticRecommendResponse(
+            total_ms = round((time.perf_counter() - pipeline_t0) * 1000, 2)
+            logger.info(
+                "agentic_pipeline_timing status=no_matches total_ms=%.2f cache_hit=False llm_calls=%d groq_ms=%.2f lang=%s stages=%s",
+                total_ms,
+                llm_calls,
+                groq_ms,
+                plan.language,
+                stage_timings,
+            )
+            no_match_resp = AgenticRecommendResponse(
                 status="no_matches",
                 language=plan.language,
                 message=msg_t(plan.language, "no_matches"),
@@ -359,12 +402,19 @@ class AgentOrchestrator:
                     "verified_candidates": verified_count,
                 },
                 execution_metadata={
-                    "total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2),
+                    "total_duration_ms": total_ms,
                     "scoring_weights": plan.scoring_weights,
+                    "cache_hit": False,
+                    "llm_calls": llm_calls,
+                    "groq_ms": groq_ms,
+                    "stage_timings_ms": stage_timings,
                 },
                 steps=steps,
             )
+            self._response_cache.set(cache_key, no_match_resp)
+            return no_match_resp
 
+        t_sqlite = time.perf_counter()
         resp = AgenticRecommendResponse(
             status="success",
             agentic_mode=True,
@@ -380,7 +430,26 @@ class AgentOrchestrator:
                 "total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2),
                 "scoring_weights": plan.scoring_weights,
                 "groq_enabled": self.settings.is_groq_configured,
+                "cache_hit": False,
+                "llm_calls": llm_calls,
+                "groq_ms": groq_ms,
+                "stage_timings_ms": stage_timings,
             },
             steps=steps,
         )
-        return enrich_agentic_locations_from_sqlite(resp, self.sqlite_db_path)
+        enriched = enrich_agentic_locations_from_sqlite(resp, self.sqlite_db_path)
+        sqlite_ms = round((time.perf_counter() - t_sqlite) * 1000, 2)
+        total_ms = round((time.perf_counter() - pipeline_t0) * 1000, 2)
+        enriched.execution_metadata["sqlite_ms"] = sqlite_ms
+        enriched.execution_metadata["total_duration_ms"] = total_ms
+        logger.info(
+            "agentic_pipeline_timing status=success total_ms=%.2f cache_hit=False llm_calls=%d groq_ms=%.2f sqlite_ms=%.2f lang=%s stages=%s",
+            total_ms,
+            llm_calls,
+            groq_ms,
+            sqlite_ms,
+            plan.language,
+            stage_timings,
+        )
+        self._response_cache.set(cache_key, enriched)
+        return enriched

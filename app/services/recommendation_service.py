@@ -76,21 +76,21 @@ def _normalize_confidence(raw: str) -> str:
     return val if val in ("high", "medium", "low", "insufficient") else "low"
 
 
-def _build_candidate_context(results: List[RestaurantRetrievalResult], max_candidates: int = 5) -> List[Dict[str, Any]]:
-    """Serialize retrieved restaurant profiles and review evidence cleanly for Groq."""
+def _build_candidate_context(results: List[RestaurantRetrievalResult], max_candidates: int = 3) -> List[Dict[str, Any]]:
+    """Serialize retrieved restaurant profiles and review evidence concisely for Groq."""
     packets: List[Dict[str, Any]] = []
     for r in results[:max_candidates]:
         chunks_payload: List[Dict[str, Any]] = []
-        for ch in [*r.profile_chunks, *r.review_chunks]:
+        for ch in [*r.profile_chunks[:1], *r.review_chunks[:3]]:
+            text = (ch.document or "").replace("Customer Reviews:\n", "").strip()
+            if len(text) > 280:
+                text = text[:280].rsplit(" ", 1)[0] + "..."
             chunks_payload.append(
                 {
                     "chunk_id": ch.chunk_id,
                     "chunk_type": ch.chunk_type,
-                    "cosine_similarity": ch.cosine_similarity,
                     "rating_derived_sentiment": ch.sentiment_bucket,
-                    "sentiment_source": ch.sentiment_source,
-                    "source_review_ids": ch.source_review_ids,
-                    "text": ch.document,
+                    "text": text,
                 }
             )
         packets.append(
@@ -113,7 +113,11 @@ def _create_groq_client(settings: Settings):
     from groq import Groq
 
     api_key = settings.GROQ_API_KEY.get_secret_value() if settings.GROQ_API_KEY else ""
-    return Groq(api_key=api_key, timeout=settings.GROQ_TIMEOUT_SECONDS)
+    return Groq(
+        api_key=api_key,
+        timeout=min(settings.GROQ_TIMEOUT_SECONDS, 8.0),
+        max_retries=0,
+    )
 
 
 class RecommendationService:
@@ -183,7 +187,7 @@ class RecommendationService:
             for r in candidates
         }
 
-        context_packets = _build_candidate_context(candidates, max_candidates=5)
+        context_packets = _build_candidate_context(candidates, max_candidates=3)
         occasion_note = (
             clean_occasion
             if clean_occasion in VALID_OCCASIONS or clean_occasion is None
@@ -207,6 +211,7 @@ class RecommendationService:
             completion = client.chat.completions.create(
                 model=model_name,
                 temperature=0.2,
+                max_tokens=1600,
                 response_format={"type": "json_object"},
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},

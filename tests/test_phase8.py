@@ -218,3 +218,17 @@ def test_api_recommend_mocked_pipeline_and_errors() -> None:
 
         res_503 = client.post("/api/recommend", json={"query": "trigger_503"})
         assert res_503.status_code == 503
+
+
+def test_intro_landing_overlay_present_without_duplicating_app() -> None:
+    """Minimal cinematic 5s brand intro has emblem, VIBEFINDER letters, Skip Intro, and no clutter."""
+    html = (Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert 'id="introOverlay"' in html
+    assert 'id="introEmblem"' in html
+    assert 'id="skipIntroBtn"' in html
+    assert "Skip Intro" in html
+    assert 'aria-label="VIBEFINDER"' in html
+    assert "intro-light-sweep" in html
+    assert 'id="exploreIntroBtn"' not in html
+    assert html.count('id="chatbotToggleBtn"') == 1
+    assert html.count('id="searchForm"') == 1

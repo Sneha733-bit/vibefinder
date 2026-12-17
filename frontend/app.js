@@ -3,12 +3,15 @@ const API_BASE = (typeof window !== "undefined" && window.VIBEFINDER_API_BASE) |
 
 const state = {
   selectedOccasion: null,
+  selectedMood: null,
   lastRecommendations: [],
   lastData: null,
   lastPayload: null,
   userCoords: null,
   availableCuisines: [],
   language: "en",
+  isSearching: false,
+  loadingStageTimer: null,
 };
 
 const LANG_STORAGE_KEY = "vibefinder_language";
@@ -78,7 +81,8 @@ function applyLanguage(lang, persist = true) {
   }
 
   if (state.lastData && state.lastPayload) {
-    renderResults(state.lastData, state.lastPayload);
+    renderSummary(state.lastData, state.lastPayload);
+    renderRecommendations(state.lastData);
   }
   return normalized;
 }
@@ -304,16 +308,47 @@ async function loadFilters() {
   }
 }
 
+const LOADING_STAGES = [
+  "Understanding your dining preferences...",
+  "Searching customer reviews...",
+  "Analyzing food and ambience...",
+  "Verifying review evidence...",
+  "Ranking restaurant matches...",
+];
+
 function setLoading(isLoading) {
   el.loadingState.classList.toggle("hidden", !isLoading);
+  const discoverBtn = document.getElementById("discoverBtn");
+  if (discoverBtn) discoverBtn.disabled = isLoading;
+  if (el.applyFiltersBtn) el.applyFiltersBtn.disabled = isLoading;
+
+  if (state.loadingStageTimer) {
+    clearInterval(state.loadingStageTimer);
+    state.loadingStageTimer = null;
+  }
+
+  const stageLabel = el.loadingState ? el.loadingState.querySelector(".loading-banner span:last-child") : null;
   if (isLoading) {
-    el.emptyState.classList.add("hidden");
+    if (el.searchSummary) el.searchSummary.classList.add("hidden");
     if (el.outOfDomainState) el.outOfDomainState.classList.add("hidden");
     el.errorBanner.classList.add("hidden");
     el.infoBanner.classList.add("hidden");
+    const noMatchState = document.getElementById("noMatchState");
+    if (noMatchState) noMatchState.classList.add("hidden");
     el.recommendationsGrid.innerHTML = "";
     el.hiddenGemSection.classList.add("hidden");
     el.vibeRescueSection.classList.add("hidden");
+
+    if (stageLabel) {
+      let stageIdx = 0;
+      stageLabel.textContent = LOADING_STAGES[0];
+      state.loadingStageTimer = setInterval(() => {
+        stageIdx = Math.min(stageIdx + 1, LOADING_STAGES.length - 1);
+        stageLabel.textContent = LOADING_STAGES[stageIdx];
+      }, 1600);
+    }
+  } else if (stageLabel) {
+    stageLabel.textContent = LOADING_STAGES[0];
   }
 }
 
@@ -679,8 +714,19 @@ function buildSearchPayload() {
   if (maxCostVal) filters.max_cost = Number(maxCostVal);
   if (minRatingVal) filters.min_rating = Number(minRatingVal);
 
+  const rawQuery = el.queryInput.value.trim();
+  const moodQuery = (state.selectedMood || "").trim();
+  let combinedQuery = rawQuery;
+  if (moodQuery) {
+    if (!rawQuery) {
+      combinedQuery = moodQuery;
+    } else if (!rawQuery.toLowerCase().includes(moodQuery.toLowerCase())) {
+      combinedQuery = `${rawQuery}. ${moodQuery}`;
+    }
+  }
+
   return {
-    query: el.queryInput.value.trim(),
+    query: combinedQuery,
     occasion: state.selectedOccasion,
     filters: Object.keys(filters).length > 0 ? filters : null,
     top_k: 3,
@@ -688,22 +734,47 @@ function buildSearchPayload() {
   };
 }
 
+function scrollToSearchResults(data) {
+  const recs = data?.recommendations || [];
+  let target = null;
+  if (recs.length > 0) {
+    target =
+      el.searchSummary && !el.searchSummary.classList.contains("hidden")
+        ? el.searchSummary
+        : el.recommendationsGrid;
+  } else if (el.outOfDomainState && !el.outOfDomainState.classList.contains("hidden")) {
+    target = el.outOfDomainState;
+  } else {
+    const noMatchState = document.getElementById("noMatchState");
+    if (noMatchState && !noMatchState.classList.contains("hidden")) {
+      target = noMatchState;
+    } else {
+      target = document.getElementById("results");
+    }
+  }
+  if (target && typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
 async function runSearch() {
+  if (state.isSearching) return;
   const payload = buildSearchPayload();
   state.lastPayload = payload;
   if (!payload.query && !payload.occasion) {
-    el.errorMessage.textContent = "Please enter a dining vibe description or select an occasion.";
+    el.errorMessage.textContent = "Please enter a dining vibe description or select a mood or occasion.";
     el.errorBanner.classList.remove("hidden");
+    el.errorBanner.scrollIntoView({ behavior: "smooth", block: "nearest" });
     return;
   }
 
-  setLoading(true);
-  document.getElementById("results").scrollIntoView({ behavior: "smooth" });
-
+  state.isSearching = true;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 25000);
+  let renderedData = null;
 
   try {
+    setLoading(true);
     const res = await fetch(`${API_BASE}/api/recommend`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -725,15 +796,21 @@ async function runSearch() {
     const data = await res.json();
     renderSummary(data, payload);
     renderRecommendations(data);
+    renderedData = data;
   } catch (err) {
     el.errorMessage.textContent =
       err.name === "AbortError"
-        ? "The request timed out. Please try again."
+        ? "The search took longer than expected. Please try again or refine your query."
         : err.message || "Unable to reach VibeFinder right now.";
     el.errorBanner.classList.remove("hidden");
   } finally {
     clearTimeout(timer);
+    state.isSearching = false;
     setLoading(false);
+  }
+
+  if (renderedData) {
+    scrollToSearchResults(renderedData);
   }
 }
 
@@ -752,14 +829,21 @@ function initInteractions() {
     el.budgetFilter.value = "";
     el.ratingFilter.value = "";
     state.selectedOccasion = null;
+    state.selectedMood = null;
     document.querySelectorAll(".occasion-card").forEach((c) => c.classList.remove("selected"));
+    document.querySelectorAll(".mood-card").forEach((c) => c.classList.remove("selected"));
   });
 
   document.querySelectorAll(".suggestion-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
+      state.selectedMood = null;
+      document.querySelectorAll(".mood-card").forEach((c) => c.classList.remove("selected"));
       el.queryInput.value = chip.dataset.query || "";
       if (chip.dataset.occasion) {
         state.selectedOccasion = chip.dataset.occasion;
+        document.querySelectorAll(".occasion-card").forEach((c) => {
+          c.classList.toggle("selected", c.dataset.occasion === chip.dataset.occasion);
+        });
       }
       runSearch();
     });
@@ -767,7 +851,7 @@ function initInteractions() {
 
   document.querySelectorAll(".occasion-card").forEach((card) => {
     card.addEventListener("click", () => {
-      const occ = card.dataset.occasion;
+      const occ = card.dataset.occasion || null;
       const already = state.selectedOccasion === occ;
       document.querySelectorAll(".occasion-card").forEach((c) => c.classList.remove("selected"));
       if (already) {
@@ -775,9 +859,6 @@ function initInteractions() {
       } else {
         state.selectedOccasion = occ;
         card.classList.add("selected");
-        if (!el.queryInput.value.trim()) {
-          el.queryInput.value = `Best restaurant experience for ${occ}`;
-        }
         runSearch();
       }
     });
@@ -785,8 +866,16 @@ function initInteractions() {
 
   document.querySelectorAll(".mood-card").forEach((card) => {
     card.addEventListener("click", () => {
-      el.queryInput.value = card.dataset.mood || "";
-      runSearch();
+      const mood = card.dataset.mood || null;
+      const already = state.selectedMood === mood;
+      document.querySelectorAll(".mood-card").forEach((c) => c.classList.remove("selected"));
+      if (already) {
+        state.selectedMood = null;
+      } else {
+        state.selectedMood = mood;
+        card.classList.add("selected");
+        runSearch();
+      }
     });
   });
 
@@ -1440,8 +1529,57 @@ function initChatbot() {
   });
 }
 
+function initIntroLanding() {
+  const overlay = document.getElementById("introOverlay");
+  const skipBtn = document.getElementById("skipIntroBtn");
+  const stage = document.getElementById("introStage");
+  if (!overlay) return;
+
+  let autoTimer = null;
+  const dismissIntro = (immediate = false) => {
+    if (autoTimer) {
+      clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+    if (overlay.classList.contains("hidden")) return;
+    document.body.classList.remove("intro-active");
+    if (immediate) {
+      overlay.classList.add("hidden");
+      overlay.setAttribute("aria-hidden", "true");
+      return;
+    }
+    overlay.classList.add("intro-exit");
+    setTimeout(() => {
+      overlay.classList.add("hidden");
+      overlay.setAttribute("aria-hidden", "true");
+    }, 700);
+  };
+
+  if (skipBtn) {
+    skipBtn.addEventListener("click", () => dismissIntro(true));
+  }
+
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // 4-5 second title sequence auto-transitions smoothly into the VibeFinder homepage
+  autoTimer = setTimeout(() => dismissIntro(reducedMotion), reducedMotion ? 900 : 4400);
+
+  if (stage && !reducedMotion) {
+    overlay.addEventListener("mousemove", (e) => {
+      if (overlay.classList.contains("hidden") || window.innerWidth <= 768) return;
+      const dx = (e.clientX / window.innerWidth - 0.5) * 12;
+      const dy = (e.clientY / window.innerHeight - 0.5) * 10;
+      stage.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    });
+  }
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", () => {
+    initIntroLanding();
     initLanguage();
     initScrollEffects();
     initNavigation();
@@ -1467,5 +1605,10 @@ if (typeof module !== "undefined" && module.exports) {
     buildChatNoResultsMarkup,
     applyLanguage,
     getI18nText,
+    state,
+    buildSearchPayload,
+    runSearch,
+    initInteractions,
+    setLoading,
   };
 }

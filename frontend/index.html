@@ -7,9 +7,66 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=23" />
+  <link rel="stylesheet" href="/static/styles.css?v=27" />
 </head>
-<body>
+<body class="intro-active">
+  <!-- Cinematic 5-Second Brand Title Sequence -->
+  <section class="intro-overlay" id="introOverlay" aria-label="VibeFinder Brand Intro">
+    <div class="intro-bg-media" aria-hidden="true">
+      <img
+        src="/static/assets/intro-restaurant.jpg"
+        alt=""
+        class="intro-bg-img"
+        onerror="this.style.display='none'"
+      />
+      <div class="intro-bg-vignette"></div>
+      <div class="intro-bokeh bokeh-1"></div>
+      <div class="intro-bokeh bokeh-2"></div>
+      <div class="intro-bokeh bokeh-3"></div>
+      <div class="intro-streak streak-left"></div>
+      <div class="intro-streak streak-right"></div>
+      <div class="intro-particles">
+        <span class="intro-particle p1"></span>
+        <span class="intro-particle p2"></span>
+        <span class="intro-particle p3"></span>
+        <span class="intro-particle p4"></span>
+        <span class="intro-particle p5"></span>
+        <span class="intro-particle p6"></span>
+        <span class="intro-particle p7"></span>
+        <span class="intro-particle p8"></span>
+      </div>
+    </div>
+
+    <button type="button" class="intro-skip-btn" id="skipIntroBtn">
+      Skip Intro
+    </button>
+
+    <div class="intro-stage" id="introStage">
+      <div class="intro-emblem-wrap" id="introEmblem">
+        <svg viewBox="0 0 120 120" width="112" height="112" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="vfGoldGrad" x1="12" y1="12" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFF4D6"/>
+              <stop offset="45%" stop-color="#F6C873"/>
+              <stop offset="100%" stop-color="#C97D28"/>
+            </linearGradient>
+          </defs>
+          <circle cx="60" cy="60" r="50" stroke="url(#vfGoldGrad)" stroke-width="1.6" class="emblem-ring"/>
+          <circle cx="60" cy="60" r="42" stroke="url(#vfGoldGrad)" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4 4" class="emblem-inner-ring"/>
+          <path d="M36 68C36 53 46.7 42 60 42C73.3 42 84 53 84 68H36Z" stroke="url(#vfGoldGrad)" stroke-width="2.4" stroke-linejoin="round" class="emblem-cloche"/>
+          <path d="M31 72H89" stroke="url(#vfGoldGrad)" stroke-width="2.4" stroke-linecap="round" class="emblem-base"/>
+          <path d="M60 32V39M55 34L57 38M65 34L63 38" stroke="url(#vfGoldGrad)" stroke-width="2" stroke-linecap="round" class="emblem-crown"/>
+          <path d="M53 51V62M50 51V55.5C50 57 51.3 58 53 58C54.7 58 56 57 56 55.5V51" stroke="url(#vfGoldGrad)" stroke-width="1.8" stroke-linecap="round" class="emblem-utensil"/>
+          <path d="M67 51C69.5 53 69.5 56.5 67 58.5V62" stroke="url(#vfGoldGrad)" stroke-width="1.8" stroke-linecap="round" class="emblem-utensil"/>
+        </svg>
+      </div>
+
+      <h1 class="intro-wordmark" aria-label="VIBEFINDER">
+        <span class="intro-letter" style="--i:0">V</span><span class="intro-letter" style="--i:1">I</span><span class="intro-letter" style="--i:2">B</span><span class="intro-letter" style="--i:3">E</span><span class="intro-letter" style="--i:4">F</span><span class="intro-letter" style="--i:5">I</span><span class="intro-letter" style="--i:6">N</span><span class="intro-letter" style="--i:7">D</span><span class="intro-letter" style="--i:8">E</span><span class="intro-letter" style="--i:9">R</span>
+        <span class="intro-light-sweep" aria-hidden="true"></span>
+      </h1>
+    </div>
+  </section>
   <!-- Sticky Navigation -->
   <header class="site-header" id="siteHeader">
     <nav class="nav-container" aria-label="Primary navigation">
@@ -635,6 +692,6 @@ I'm your AI restaurant assistant. What are you looking for today?
   </div>
 
   <script src="/static/i18n.js?v=1"></script>
-  <script src="/static/app.js?v=20"></script>
+  <script src="/static/app.js?v=25"></script>
 </body>
 </html>

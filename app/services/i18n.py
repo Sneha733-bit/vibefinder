@@ -94,6 +94,9 @@ def is_multilingual_greeting(query: str) -> bool:
     return cleaned in MULTILINGUAL_GREETINGS
 
 
+_TRANSLATION_GROQ_CLIENT = None
+
+
 def translate_query_to_english_for_retrieval(
     query: str,
     language: str,
@@ -106,24 +109,30 @@ def translate_query_to_english_for_retrieval(
     if clean.isascii():
         return clean
 
-    # 1. Deterministic lexicon mapping first (always works offline and in tests)
-    mapped_tokens = [
-        eng for term, eng in MULTILINGUAL_DINING_TERMS.items() if term in clean
-    ]
-    if mapped_tokens and (settings is None or not settings.is_groq_configured):
-        return " ".join(dict.fromkeys(mapped_tokens))
+    # 1. Deterministic lexicon mapping first (0 ms; covers common Indian-script dining queries)
+    mapped_tokens = list(
+        dict.fromkeys(eng for term, eng in MULTILINGUAL_DINING_TERMS.items() if term in clean)
+    )
+    if len(mapped_tokens) >= 2 or (mapped_tokens and (settings is None or not settings.is_groq_configured)):
+        return " ".join(mapped_tokens)
 
-    # 2. If Groq is configured, translate natural-language query concisely to English for vector retrieval
+    # 2. If Groq is configured and lexicon coverage is sparse, translate concisely
     if settings is not None and settings.is_groq_configured:
+        global _TRANSLATION_GROQ_CLIENT
         try:
             from groq import Groq
 
-            api_key = settings.GROQ_API_KEY.get_secret_value() if settings.GROQ_API_KEY else ""
-            client = Groq(api_key=api_key, timeout=min(settings.GROQ_TIMEOUT_SECONDS, 6.0))
-            resp = client.chat.completions.create(
+            if _TRANSLATION_GROQ_CLIENT is None:
+                api_key = settings.GROQ_API_KEY.get_secret_value() if settings.GROQ_API_KEY else ""
+                _TRANSLATION_GROQ_CLIENT = Groq(
+                    api_key=api_key,
+                    timeout=min(settings.GROQ_TIMEOUT_SECONDS, 4.0),
+                    max_retries=0,
+                )
+            resp = _TRANSLATION_GROQ_CLIENT.chat.completions.create(
                 model=settings.GROQ_MODEL,
                 temperature=0.0,
-                max_tokens=80,
+                max_tokens=60,
                 messages=[
                     {
                         "role": "system",
@@ -141,7 +150,7 @@ def translate_query_to_english_for_retrieval(
         except Exception as exc:
             logger.warning("Groq query translation fallback to lexicon (%s): %s", language, exc)
 
-    return " ".join(dict.fromkeys(mapped_tokens)) if mapped_tokens else clean
+    return " ".join(mapped_tokens) if mapped_tokens else clean
 
 
 BACKEND_MESSAGES: Dict[str, Dict[str, str]] = {
