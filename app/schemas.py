@@ -15,6 +15,7 @@ class HealthResponse(BaseModel):
     dataset_id: str
     dataset_split: str
     groq_configured: bool
+    public_base_url: Optional[str] = None
 
 
 class ErrorResponse(BaseModel):

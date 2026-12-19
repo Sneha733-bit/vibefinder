@@ -20,4 +20,5 @@ async def health_check(request: Request) -> HealthResponse:
         dataset_id=settings.DATASET_ID,
         dataset_split=settings.DATASET_SPLIT,
         groq_configured=settings.is_groq_configured,
+        public_base_url=settings.resolved_public_base_url,
     )

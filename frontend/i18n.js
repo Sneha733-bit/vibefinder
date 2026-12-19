@@ -1,14 +1,14 @@
 /* Structured Multilingual Dictionaries for VibeFinder (8 Languages) */
 (function (root) {
   const SUPPORTED_LANGUAGES = [
-    { code: "en", name: "English", nativeName: "English" },
-    { code: "kn", name: "Kannada", nativeName: "ಕನ್ನಡ" },
-    { code: "hi", name: "Hindi", nativeName: "हिन्दी" },
-    { code: "ta", name: "Tamil", nativeName: "தமிழ்" },
-    { code: "te", name: "Telugu", nativeName: "తెలుగు" },
-    { code: "ml", name: "Malayalam", nativeName: "മലയാളം" },
-    { code: "mr", name: "Marathi", nativeName: "मराठी" },
-    { code: "bn", name: "Bengali", nativeName: "বাংলা" },
+    { code: "en", name: "English", nativeName: "English", speechLocale: "en-IN" },
+    { code: "kn", name: "Kannada", nativeName: "ಕನ್ನಡ", speechLocale: "kn-IN" },
+    { code: "hi", name: "Hindi", nativeName: "हिन्दी", speechLocale: "hi-IN" },
+    { code: "ta", name: "Tamil", nativeName: "தமிழ்", speechLocale: "ta-IN" },
+    { code: "te", name: "Telugu", nativeName: "తెలుగు", speechLocale: "te-IN" },
+    { code: "ml", name: "Malayalam", nativeName: "മലയാളം", speechLocale: "ml-IN" },
+    { code: "mr", name: "Marathi", nativeName: "मराठी", speechLocale: "mr-IN" },
+    { code: "bn", name: "Bengali", nativeName: "বাংলা", speechLocale: "bn-IN" },
   ];
 
   const TRANSLATIONS = {
@@ -606,8 +606,145 @@
     },
   };
 
+  const VOICE_TRANSLATIONS = {
+    en: {
+      voice_tooltip: "Speak your dining vibe",
+      voice_stop_tooltip: "Stop listening",
+      voice_listening: "Listening...",
+      voice_processing: "Processing voice input...",
+      voice_ready_edit: "Voice captured. Review or edit your text, then press Send/Discover.",
+      voice_err_permission: "Microphone permission denied. Please allow mic access or type your query.",
+      voice_err_no_speech: "No speech detected. Please try speaking again.",
+      voice_err_unavailable: "Microphone is unavailable. Check your device or type your query.",
+      voice_err_unsupported: "Voice input is not supported in this browser. You can type your query normally.",
+      voice_err_network: "Voice recognition encountered an error. Please try again or type your query.",
+    },
+    kn: {
+      voice_tooltip: "ಧ್ವನಿಯ ಮೂಲಕ ಹುಡುಕಿ",
+      voice_stop_tooltip: "ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿ",
+      voice_listening: "ಕೇಳಿಸಿಕೊಳ್ಳುತ್ತಿದೆ...",
+      voice_processing: "ಧ್ವನಿಯನ್ನು ಸಂಸ್ಕರಿಸಲಾಗುತ್ತಿದೆ...",
+      voice_ready_edit: "ಧ್ವನಿ ಪಠ್ಯ ಸಿದ್ಧವಾಗಿದೆ. ಬೇಕಿದ್ದರೆ ತಿದ್ದುಪಡಿ ಮಾಡಿ ಕಳುಹಿಸಿ.",
+      voice_err_permission: "ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಅನುಮತಿ ನೀಡಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
+      voice_err_no_speech: "ಯಾವುದೇ ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      voice_err_unavailable: "ಮೈಕ್ರೊಫೋನ್ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಟೈಪ್ ಮಾಡಿ.",
+      voice_err_unsupported: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಇನ್‌ಪುಟ್ ಬೆಂಬಲಿತವಾಗಿಲ್ಲ. ಟೈಪ್ ಮಾಡಿ ಬಳಸಬಹುದು.",
+      voice_err_network: "ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆಯಲ್ಲಿ ದೋಷವಾಗಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    },
+    hi: {
+      voice_tooltip: "बोलकर रेस्टोरेंट खोजें",
+      voice_stop_tooltip: "सुनना बंद करें",
+      voice_listening: "सुन रहे हैं...",
+      voice_processing: "आवाज़ प्रोसेस हो रही है...",
+      voice_ready_edit: "आवाज़ से टेक्स्ट तैयार है। चाहें तो संपादित करें और भेजें।",
+      voice_err_permission: "माइक्रोफ़ोन की अनुमति नहीं मिली। कृपया अनुमति दें या टाइप करें।",
+      voice_err_no_speech: "कोई आवाज़ नहीं सुनाई दी। कृपया फिर से बोलें।",
+      voice_err_unavailable: "माइक्रोफ़ोन उपलब्ध नहीं है। कृपया टाइप करके खोजें।",
+      voice_err_unsupported: "इस ब्राउज़र में वॉइस इनपुट समर्थित नहीं है। आप टाइप करके खोज सकते हैं।",
+      voice_err_network: "वॉइस पहचान में त्रुटि हुई। कृपया पुनः प्रयास करें।",
+    },
+    ta: {
+      voice_tooltip: "பேசி உணவகத்தைத் தேடுங்கள்",
+      voice_stop_tooltip: "கேட்பதை நிறுத்து",
+      voice_listening: "கேட்கிறது...",
+      voice_processing: "குரல் செயலாக்கப்படுகிறது...",
+      voice_ready_edit: "குரல் உரை தயாராக உள்ளது. திருத்தி அனுப்பவும்.",
+      voice_err_permission: "மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. அனுமதி அளிக்கவும் அல்லது தட்டச்சு செய்யவும்.",
+      voice_err_no_speech: "பேச்சு எதுவும் கேட்கவில்லை. மீண்டும் முயற்சிக்கவும்.",
+      voice_err_unavailable: "மைக்ரோஃபோன் கிடைக்கவில்லை. தட்டச்சு செய்து தேடுங்கள்.",
+      voice_err_unsupported: "இந்த உலாவியில் குரல் உள்ளீடு ஆதரிக்கப்படவில்லை. தட்டச்சு செய்து பயன்படுத்தவும்.",
+      voice_err_network: "குரல் அங்கீகாரத்தில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.",
+    },
+    te: {
+      voice_tooltip: "మాట్లాడి రెస్టారెంట్ వెతకండి",
+      voice_stop_tooltip: "వినడం ఆపండి",
+      voice_listening: "వింటోంది...",
+      voice_processing: "వాయిస్ ప్రాసెస్ అవుతోంది...",
+      voice_ready_edit: "వాయిస్ టెక్స్ట్ సిద్ధంగా ఉంది. మార్చి పంపండి.",
+      voice_err_permission: "మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. అనుమతి ఇవ్వండి లేదా టైప్ చేయండి.",
+      voice_err_no_speech: "మాట వినిపించలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.",
+      voice_err_unavailable: "మైక్రోఫోన్ అందుబాటులో లేదు. టైప్ చేసి వెతకండి.",
+      voice_err_unsupported: "ఈ బ్రౌజర్‌లో వాయిస్ ఇన్‌పుట్ సపోర్ట్ లేదు. టైప్ చేసి వాడండి.",
+      voice_err_network: "వాయిస్ గుర్తింపులో లోపం జరిగింది. మళ్లీ ప్రయత్నించండి.",
+    },
+    ml: {
+      voice_tooltip: "സംസാരിച്ച് തിരയുക",
+      voice_stop_tooltip: "കേൾക്കുന്നത് നിർത്തുക",
+      voice_listening: "കേൾക്കുന്നു...",
+      voice_processing: "ശബ്ദം പ്രോസസ്സ് ചെയ്യുന്നു...",
+      voice_ready_edit: "ശബ്ദം ടെക്സ്റ്റായി. തിരുത്തിയ ശേഷം അയയ്ക്കുക.",
+      voice_err_permission: "മൈക്രോഫോൺ അനുമതി നിഷേധിച്ചു. അനുമതി നൽകുക അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യുക.",
+      voice_err_no_speech: "സംസാരം കണ്ടെത്തിയില്ല. വീണ്ടും ശ്രമിക്കുക.",
+      voice_err_unavailable: "മൈക്രോഫോൺ ലഭ്യമല്ല. ടൈപ്പ് ചെയ്ത് തിരയുക.",
+      voice_err_unsupported: "ഈ ബ്രൗസറിൽ വോയ്സ് ഇൻപുട്ട് ലഭ്യമല്ല. ടൈപ്പ് ചെയ്ത് ഉപയോഗിക്കാം.",
+      voice_err_network: "വോയ്സ് തിരിച്ചറിയലിൽ പിശക് സംഭവിച്ചു. വീണ്ടും ശ്രമിക്കുക.",
+    },
+    mr: {
+      voice_tooltip: "बोलून रेस्टॉरंट शोधा",
+      voice_stop_tooltip: "ऐकणे थांबवा",
+      voice_listening: "ऐकत आहे...",
+      voice_processing: "आवाज प्रक्रिया सुरू आहे...",
+      voice_ready_edit: "आवाज मजकूर तयार आहे. हवा असल्यास बदलून पाठवा.",
+      voice_err_permission: "मायक्रोफोन परवानगी नाकारली. कृपया परवानगी द्या किंवा टाइप करा.",
+      voice_err_no_speech: "आवाज ऐकू आला नाही. कृपया पुन्हा बोला.",
+      voice_err_unavailable: "मायक्रोफोन उपलब्ध नाही. कृपया टाइप करून शोधा.",
+      voice_err_unsupported: "या ब्राउझरमध्ये व्हॉइस इनपुट समर्थित नाही. तुम्ही टाइप करून वापरू शकता.",
+      voice_err_network: "व्हॉइस ओळखण्यात त्रुटी आली. कृपया पुन्हा प्रयत्न करा.",
+    },
+    bn: {
+      voice_tooltip: "কথা বলে রেস্টুরেন্ট খুঁজুন",
+      voice_stop_tooltip: "শোনা বন্ধ করুন",
+      voice_listening: "শুনছি...",
+      voice_processing: "ভয়েস প্রসেস হচ্ছে...",
+      voice_ready_edit: "ভয়েস টেক্সট প্রস্তুত। প্রয়োজনে সম্পাদনা করে পাঠান।",
+      voice_err_permission: "মাইক্রোফোনের অনুমতি দেওয়া হয়নি। অনুমতি দিন বা টাইপ করুন।",
+      voice_err_no_speech: "কোনো কথা শোনা যায়নি। অনুগ্রহ করে আবার বলুন।",
+      voice_err_unavailable: "মাইক্রোফোন পাওয়া যাচ্ছে না। টাইপ করে খুঁজুন।",
+      voice_err_unsupported: "এই ব্রাউজারে ভয়েস ইনপুট সমর্থিত নয়। আপনি টাইপ করে ব্যবহার করতে পারেন।",
+      voice_err_network: "ভয়েস চিনতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।",
+    },
+  };
+
+  const EXTRA_UI_TRANSLATIONS = {
+    en: {
+      nav_favorites: "Favorites",
+      fav_title: "Your Saved Favorites",
+      fav_empty_title: "No favourites yet ❤️",
+      fav_empty_desc: "Explore restaurants and save the places you love!",
+      fav_explore_btn: "Explore Restaurants",
+      share_modal_title: "Share Restaurant",
+      share_whatsapp: "WhatsApp",
+      share_copy: "Copy Link",
+      share_native: "More Options",
+    },
+    kn: { nav_favorites: "ಮೆಚ್ಚಿನವುಗಳು", fav_title: "ನಿಮ್ಮ ಮೆಚ್ಚಿನ ರೆಸ್ಟೋರೆಂಟ್‌ಗಳು", fav_empty_title: "ಇನ್ನೂ ಯಾವುದೇ ಮೆಚ್ಚಿನವುಗಳಿಲ್ಲ ❤️", fav_empty_desc: "ರೆಸ್ಟೋರೆಂಟ್‌ಗಳನ್ನು ಅನ್ವೇಷಿಸಿ ಮತ್ತು ನಿಮಗೆ ಇಷ್ಟವಾದವುಗಳನ್ನು ಉಳಿಸಿ!", fav_explore_btn: "ರೆಸ್ಟೋರೆಂಟ್ ಅನ್ವೇಷಿಸಿ", share_modal_title: "ರೆಸ್ಟೋರೆಂಟ್ ಹಂಚಿಕೊಳ್ಳಿ", share_whatsapp: "WhatsApp", share_copy: "ಲಿಂಕ್ ನಕಲಿಸಿ", share_native: "ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳು" },
+    hi: { nav_favorites: "पसंदीदा", fav_title: "आपके पसंदीदा रेस्टोरेंट", fav_empty_title: "अभी तक कोई पसंदीदा नहीं ❤️", fav_empty_desc: "रेस्टोरेंट खोजें और अपनी पसंद की जगहें सेव करें!", fav_explore_btn: "रेस्टोरेंट खोजें", share_modal_title: "रेस्टोरेंट साझा करें", share_whatsapp: "WhatsApp", share_copy: "लिंक कॉपी करें", share_native: "अन्य विकल्प" },
+    ta: { nav_favorites: "பிடித்தவை", fav_title: "உங்கள் பிடித்த உணவகங்கள்", fav_empty_title: "இன்னும் பிடித்தவை இல்லை ❤️", fav_empty_desc: "உணவகங்களை ஆராய்ந்து பிடித்தவற்றை சேமிக்கவும்!", fav_explore_btn: "உணவகங்களை ஆராயுங்கள்", share_modal_title: "உணவகத்தைப் பகிரவும்", share_whatsapp: "WhatsApp", share_copy: "இணைப்பை நகலெடு", share_native: "மேலும் விருப்பங்கள்" },
+    te: { nav_favorites: "ఇష్టమైనవి", fav_title: "మీ ఇష్టమైన రెస్టారెంట్లు", fav_empty_title: "ఇంకా ఇష్టమైనవి లేవు ❤️", fav_empty_desc: "రెస్టారెంట్లను అన్వేషించి మీకు నచ్చిన వాటిని సేవ్ చేయండి!", fav_explore_btn: "రెస్టారెంట్లను చూడండి", share_modal_title: "రెస్టారెంట్ షేర్ చేయండి", share_whatsapp: "WhatsApp", share_copy: "లింక్ కాపీ", share_native: "మరిన్ని ఎంపికలు" },
+    ml: { nav_favorites: "പ്രിയപ്പെട്ടവ", fav_title: "നിങ്ങളുടെ പ്രിയപ്പെട്ടവ", fav_empty_title: "ഇതുവരെ പ്രിയപ്പെട്ടവയില്ല ❤️", fav_empty_desc: "റെസ്റ്റോറന്റുകൾ കണ്ടെത്തി ഇഷ്ടമുള്ളവ സേവ് ചെയ്യൂ!", fav_explore_btn: "റെസ്റ്റോറന്റുകൾ കാണുക", share_modal_title: "റെസ്റ്റോറന്റ് പങ്കിടുക", share_whatsapp: "WhatsApp", share_copy: "ലിങ്ക് പകർത്തുക", share_native: "കൂടുതൽ ഓപ്ഷനുകൾ" },
+    mr: { nav_favorites: "आवडते", fav_title: "तुमची आवडती रेस्टॉरंट्स", fav_empty_title: "अजून आवडते नाहीत ❤️", fav_empty_desc: "रेस्टॉरंट्स शोधा आणि आवडलेली ठिकाणे सेव्ह करा!", fav_explore_btn: "रेस्टॉरंट्स शोधा", share_modal_title: "रेस्टॉरंट शेअर करा", share_whatsapp: "WhatsApp", share_copy: "लिंक कॉपी करा", share_native: "अधिक पर्याय" },
+    bn: { nav_favorites: "পছন্দের", fav_title: "আপনার পছন্দের রেস্টুরেন্ট", fav_empty_title: "এখনও কোনো পছন্দের তালিকা নেই ❤️", fav_empty_desc: "রেস্টুরেন্ট খুঁজুন এবং আপনার পছন্দের জায়গাগুলো সেভ করুন!", fav_explore_btn: "রেস্টুরেন্ট খুঁজুন", share_modal_title: "রেস্টুরেন্ট শেয়ার করুন", share_whatsapp: "WhatsApp", share_copy: "লিঙ্ক কপি করুন", share_native: "আরও বিকল্প" },
+  };
+
+  Object.keys(VOICE_TRANSLATIONS).forEach((langCode) => {
+    if (TRANSLATIONS[langCode]) {
+      Object.assign(TRANSLATIONS[langCode], VOICE_TRANSLATIONS[langCode]);
+    }
+  });
+  Object.keys(EXTRA_UI_TRANSLATIONS).forEach((langCode) => {
+    if (TRANSLATIONS[langCode]) {
+      Object.assign(TRANSLATIONS[langCode], EXTRA_UI_TRANSLATIONS[langCode]);
+    }
+  });
+
   function getSupportedLanguages() {
     return SUPPORTED_LANGUAGES;
+  }
+
+  function getSpeechLocale(lang) {
+    const code = normalizeLanguage(lang);
+    const match = SUPPORTED_LANGUAGES.find((item) => item.code === code);
+    return match ? match.speechLocale : "en-IN";
   }
 
   function normalizeLanguage(lang) {
@@ -625,6 +762,7 @@
     SUPPORTED_LANGUAGES,
     TRANSLATIONS,
     getSupportedLanguages,
+    getSpeechLocale,
     normalizeLanguage,
     t,
   };

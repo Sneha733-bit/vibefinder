@@ -339,7 +339,7 @@ def test_agentic_api_and_chatbot_comparison_and_frontend_html() -> None:
             RetrievedChunk(
                 chunk_id="c1",
                 chunk_type="review_evidence",
-                document="Delicious North Indian food, cozy ambience, attentive service, and good value for money.",
+                document="Delicious North Indian food, cozy ambience, attentive service, and great for birthday celebrations.",
                 sentiment_bucket="positive",
                 cosine_distance=0.13,
                 cosine_similarity=0.87,
@@ -454,7 +454,7 @@ def test_bounded_ttl_cache_and_orchestrator_cache_hit_timings() -> None:
             RetrievedChunk(
                 chunk_id="c1",
                 chunk_type="review_evidence",
-                document="Delicious North Indian food, cozy ambience, attentive service, and good value for money.",
+                document="Delicious North Indian food, cozy ambience, attentive service, and great for birthday celebrations.",
                 sentiment_bucket="positive",
                 cosine_distance=0.13,
                 cosine_similarity=0.87,

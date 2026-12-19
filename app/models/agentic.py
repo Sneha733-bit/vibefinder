@@ -16,6 +16,10 @@ class AgenticRecommendRequest(BaseModel):
     top_k: int = Field(default=3, ge=1, le=5)
     priorities: Optional[Dict[str, float]] = None
     language: str = Field(default="en", max_length=16)
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    exclude_restaurant_ids: List[str] = Field(default_factory=list)
+    min_rating: Optional[float] = Field(default=None, ge=0.0, le=5.0)
+    conversation_context: Optional[Dict[str, Any]] = None
 
 
 class ExecutionStepState(BaseModel):
@@ -43,11 +47,28 @@ class CoordinatorPlan(BaseModel):
     min_rating: Optional[float] = None
     preferred_experience: Optional[str] = None
     relevant_aspects: List[str] = Field(default_factory=list)
+    requested_aspects: List[str] = Field(default_factory=list)
     scoring_weights: Dict[str, float] = Field(default_factory=dict)
     is_comparison_query: bool = False
+    review_intent: Optional[str] = None  # "negative" | "positive" | None
+    is_hotel_query: bool = False
+    is_lodging_only: bool = False
     is_out_of_domain: bool = False
     is_greeting: bool = False
     greeting_reply: Optional[str] = None
+    turn_type: Literal[
+        "new_search",
+        "followup",
+        "filter_modification",
+        "details",
+        "comparison",
+        "greeting",
+        "casual",
+        "unrelated",
+    ] = "new_search"
+    top_k_override: Optional[int] = None
+    exclude_restaurant_ids: List[str] = Field(default_factory=list)
+    clear_budget: bool = False
 
 
 class ExtractedEvidenceItem(BaseModel):
@@ -118,6 +139,11 @@ class VerifiedRestaurantEvidence(BaseModel):
     verified_positive_evidence: List[str] = Field(default_factory=list)
     verified_negative_evidence: List[str] = Field(default_factory=list)
     verified_chunk_ids: List[str] = Field(default_factory=list)
+    occasion: Optional[str] = None
+    occasion_evidence_level: str = "none"  # "explicit" | "indirect" | "none"
+    occasion_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    occasion_evidence: List[str] = Field(default_factory=list)
+    location_verified: bool = True
     verification_note: str = ""
 
 
@@ -141,7 +167,13 @@ class AgenticRestaurantResult(BaseModel):
     evidence: List[str] = Field(default_factory=list)
     positive_findings: List[str] = Field(default_factory=list)
     negative_findings: List[str] = Field(default_factory=list)
+    neutral_findings: List[str] = Field(default_factory=list)
+    mixed_findings: List[str] = Field(default_factory=list)
+    sentiment_category: Optional[str] = None
     aspect_assessments: Dict[str, str] = Field(default_factory=dict)
+    occasion: Optional[str] = None
+    occasion_evidence_level: Optional[str] = None
+    occasion_evidence: List[str] = Field(default_factory=list)
     explanation: str
     google_maps_url: Optional[str] = None
 

@@ -154,7 +154,7 @@ def _make_fake_app():
                             RetrievedChunk(
                                 chunk_id="c1",
                                 chunk_type="review_evidence",
-                                document="Cozy candlelit tables.",
+                                document="Cozy candlelit tables, great for a quiet birthday celebration.",
                                 cosine_distance=0.12,
                                 cosine_similarity=0.88,
                             )
@@ -261,7 +261,7 @@ def test_chat_endpoint_friendly_greetings_and_restaurant_followup() -> None:
         assert "Quiet Bistro" in rec_body["reply"]
         assert len(rec_body["recommendations"]) == 1
         rec_item = rec_body["recommendations"][0]
-        assert rec_item["positive_evidence"] == "Cozy candlelit tables."
+        assert rec_item["positive_evidence"] == "Cozy candlelit tables, great for a quiet birthday celebration."
         assert "source_chunk_ids" not in rec_item
 
 
@@ -330,7 +330,7 @@ def test_chatbot_no_matches_found_ui_and_api_empty_result() -> None:
         assert ood_chat.status_code == 200
         ood_body = ood_chat.json()
         assert ood_body["status"] == "out_of_domain"
-        assert "designed to help you discover restaurants" in ood_body["reply"]
+        assert "restaurant" in ood_body["reply"].lower()
         assert ood_body["recommendations"] == []
 
         ood_rec = client.post("/api/recommend", json={"query": "What is the capital of France?"})

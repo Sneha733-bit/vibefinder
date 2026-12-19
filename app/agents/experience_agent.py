@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 
 from app.models.agentic import AspectAnalysisResult, ExtractedRestaurantEvidence
 from app.services.i18n import msg_t
+from app.services.sentiment_intelligence import analyze_review_sentiment, safe_preserve_review_snippet
 
 _AMBIENCE_POS = (
     "ambience", "ambiance", "cozy", "cosy", "peaceful", "quiet", "calm",
@@ -54,14 +55,19 @@ class ExperienceIntelligenceAgent:
         for item in restaurant.evidence_items:
             if item.chunk_type == "restaurant_profile":
                 continue
+            sent = analyze_review_sentiment(item.text)
             low = item.text.lower()
 
-            ap = sum(1 for kw in _AMBIENCE_POS if kw in low)
-            an = sum(1 for kw in _AMBIENCE_NEG if kw in low)
-            sp = sum(1 for kw in _SERVICE_POS if kw in low)
-            sn = sum(1 for kw in _SERVICE_NEG if kw in low)
-            cp = sum(1 for kw in _CLEANLINESS_POS if kw in low)
-            cn = sum(1 for kw in _CLEANLINESS_NEG if kw in low)
+            ap = 1 if sent.aspects.ambience in ("Positive", "Mixed") else sum(1 for kw in _AMBIENCE_POS if kw in low)
+            an = 1 if sent.aspects.ambience in ("Negative", "Mixed") else 0
+            sp = 1 if sent.aspects.service in ("Positive", "Mixed") else 0
+            sn = 1 if sent.aspects.service in ("Negative", "Mixed") else 0
+            cp = 1 if sent.aspects.cleanliness in ("Positive", "Mixed") else 0
+            cn = 1 if sent.aspects.cleanliness in ("Negative", "Mixed") else 0
+
+            # Avoid treating neutral descriptors like 'quiet' or 'slow Chinese music' as negative
+            if sent.overall in ("Positive", "Neutral") and sent.negative_signals == 0:
+                an = sn = cn = 0
 
             amb_pos += ap
             amb_neg += an
@@ -70,11 +76,18 @@ class ExperienceIntelligenceAgent:
             cln_pos += cp
             cln_neg += cn
 
-            if ap + sp + cp > 0:
-                pos_hits.append(item.text[:220])
+            if ap + sp + cp > 0 or sent.overall == "Positive":
+                pos_text = " ".join(sent.positive_clauses) if (sent.overall == "Mixed" and sent.positive_clauses) else item.text
+                if not analyze_review_sentiment(pos_text).has_hygiene_warning:
+                    pos_hits.append(safe_preserve_review_snippet(pos_text, 240))
                 chunk_ids.append(item.chunk_id)
-            if an + sn + cn > 0:
-                neg_hits.append(item.text[:220])
+            if an + sn + cn > 0 or sent.has_hygiene_warning:
+                neg_text = (
+                    " ".join(sent.hygiene_warning_clauses or sent.negative_clauses)
+                    if (sent.overall == "Mixed" and (sent.hygiene_warning_clauses or sent.negative_clauses))
+                    else item.text
+                )
+                neg_hits.append(safe_preserve_review_snippet(neg_text, 240))
                 chunk_ids.append(item.chunk_id)
 
         amb_score = _score_dimension(amb_pos, amb_neg)

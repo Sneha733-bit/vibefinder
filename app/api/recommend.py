@@ -15,12 +15,15 @@ from app.models.recommendation import VALID_OCCASIONS, RecommendationResponse
 from app.services.cache import BoundedTTLCache, build_cache_key
 from app.services.guardrails import GuardedRecommendationService
 from app.services.i18n import (
+    build_out_of_domain_reply,
     contains_multilingual_dining_intent,
     is_multilingual_greeting,
     msg_t,
     normalize_language,
     translate_query_to_english_for_retrieval,
 )
+from app.services.location_intelligence import extract_location_intent
+from app.services.occasion_intelligence import detect_occasion_intent
 from app.services.retrieval_service import (
     CollectionNotFoundError,
     FilterValidationError,
@@ -57,6 +60,10 @@ class ChatRequest(BaseModel):
 
     message: str = Field(..., min_length=1, max_length=500)
     language: str = Field(default="en", max_length=16)
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    session_id: Optional[str] = Field(default=None, max_length=64)
+    occasion: Optional[str] = Field(default=None, max_length=100)
+    filters: Optional[RetrievalFilters] = None
 
 
 class ChatResponse(BaseModel):
@@ -65,6 +72,8 @@ class ChatResponse(BaseModel):
     reply: str
     status: str = "ok"
     language: str = "en"
+    conversation_id: Optional[str] = None
+    session_id: Optional[str] = None
     recommendations: List[Dict[str, Any]] = Field(default_factory=list)
 
 
@@ -226,8 +235,9 @@ async def get_filters(request: Request) -> FiltersResponse:
 
 
 _DINING_KEYWORDS = (
-    "restaurant", "restaurants", "cafe", "cafes", "bistro", "diner", "eatery",
+    "restaurant", "restaurants", "hotel", "hotels", "cafe", "cafes", "bistro", "diner", "eatery",
     "food", "eat", "dine", "dining", "dinner", "lunch", "breakfast", "brunch",
+    "hungry", "craving", "bite", "snack", "snacks", "drinks", "thirsty", "outing", "celebrate", "celebration", "party",
     "meal", "dish", "dishes", "cuisine", "cuisines", "menu", "buffet", "thali",
     "biryani", "pizza", "pasta", "burger", "sushi", "noodles", "dosa", "idli",
     "curry", "tandoori", "dessert", "cake", "coffee", "tea", "bakery", "bar",
@@ -266,18 +276,17 @@ def _is_out_of_domain_query(
         return False
 
     low = cleaned.lower()
-    if any(kw in low for kw in _DINING_KEYWORDS) or contains_multilingual_dining_intent(cleaned):
+    has_dining = (
+        any(re.search(rf"\b{re.escape(kw)}\b", low) for kw in _DINING_KEYWORDS)
+        or contains_multilingual_dining_intent(cleaned)
+        or extract_location_intent(cleaned) is not None
+        or detect_occasion_intent(cleaned) is not None
+        or bool(re.search(r"\b(?:under|below|within|max|budget)\s*(?:₹|rs\.?|inr)?\s*\d{3,5}\b", low))
+    )
+    if has_dining:
         return False
 
-    if any(pat.search(cleaned) for pat in _OUT_OF_DOMAIN_PATTERNS):
-        return True
-
-    if re.fullmatch(r"[\d\W_]+", cleaned):
-        return True
-    if " " not in cleaned and len(cleaned) >= 4 and not re.search(r"[aeiouy]", low):
-        return True
-
-    return False
+    return True
 
 
 def _get_recommend_cache(request: Request) -> BoundedTTLCache:
@@ -331,14 +340,26 @@ async def recommend_restaurants(
 
     t_trans = time.perf_counter()
     retrieval_query = translate_query_to_english_for_retrieval(payload.query, lang, settings=settings)
+    effective_occasion = detect_occasion_intent(payload.query, payload.occasion, retrieval_query)
+    explicit_loc = payload.filters.location if payload.filters else None
+    effective_location = extract_location_intent(payload.query, explicit_loc, retrieval_query)
+    effective_filters = payload.filters
+    if effective_location and not explicit_loc:
+        effective_filters = RetrievalFilters(
+            location=effective_location,
+            cuisine=payload.filters.cuisine if payload.filters else None,
+            max_cost=payload.filters.max_cost if payload.filters else None,
+            min_rating=payload.filters.min_rating if payload.filters else None,
+            chunk_type=payload.filters.chunk_type if payload.filters else None,
+        )
     translate_ms = round((time.perf_counter() - t_trans) * 1000, 2)
 
     t_ret = time.perf_counter()
     try:
         retrieval_response = retriever.retrieve(
             query=retrieval_query,
-            occasion=payload.occasion,
-            filters=payload.filters,
+            occasion=effective_occasion,
+            filters=effective_filters,
             top_k=5,
             overfetch_k=60,
             min_similarity=settings.SIMILARITY_THRESHOLD,
@@ -360,14 +381,14 @@ async def recommend_restaurants(
     try:
         resp = guarded_service.recommend(
             user_query=payload.query,
-            occasion=payload.occasion,
+            occasion=effective_occasion,
             retrieval_response=retrieval_response,
             language=lang,
         )
     except TypeError:
         resp = guarded_service.recommend(
             user_query=payload.query,
-            occasion=payload.occasion,
+            occasion=effective_occasion,
             retrieval_response=retrieval_response,
         )
     recommend_ms = round((time.perf_counter() - t_rec) * 1000, 2)
@@ -485,6 +506,108 @@ def _detect_greeting_reply(message: str) -> Optional[str]:
     return None
 
 
+_AFFIRMATIVE_RE = re.compile(
+    r"^(?:yes(?:\s+bro|\s+please)?|yeah|yep|yup|sure|ok(?:ay)?|of\s+course|let'?s\s+go|haudu|howdu|haan|ji|definitely|absolutely)[!.,\s]*$",
+    re.IGNORECASE,
+)
+_NEGATIVE_RE = re.compile(
+    r"^(?:no(?:\s+bro|\s+thanks?)?|nope|nah|not\s+now|maybe\s+later|illa|illaa|never\s+mind|skip)[!.,\s]*$",
+    re.IGNORECASE,
+)
+_SHOW_NOW_RE = re.compile(r"\b(?:show|find|search|recommend|anything|any|skip)\b", re.IGNORECASE)
+
+
+_RESTAURANT_JOKES = (
+    "Haha! 😄 Why did the tomato blush at the restaurant? Because it saw the salad dressing! Want another joke, or should I help you find a fun place to hang out with friends?",
+    "What do you call a fake noodle? An impasta! 🍝 Want to hear another one, or are we finding a restaurant today?",
+    "Why don't eggs tell jokes at brunch? They'd crack each other up! 🍳 Want one more, or shall we explore some dining spots?",
+)
+
+
+def _get_memory_store(request: Request):
+    from app.services.conversation_memory import ConversationMemoryStore
+
+    store = getattr(request.app.state, "conversation_memory", None)
+    if store is None:
+        store = ConversationMemoryStore(max_sessions=512, ttl_seconds=3600.0)
+        request.app.state.conversation_memory = store
+    return store
+
+
+def _answer_followup_from_memory(msg: str, last_recs: List[Dict[str, Any]], turn_type: str) -> tuple[str, List[Dict[str, Any]]]:
+    """Answer details/comparison follow-up strictly from verified last_recommendations."""
+    low = msg.lower()
+    if not last_recs:
+        return "I don't have previous recommendations in this conversation yet. Ask me to find restaurants first!", []
+
+    if turn_type == "details":
+        idx = 0
+        if any(w in low for w in ("second", "2nd")):
+            idx = 1
+        elif any(w in low for w in ("third", "3rd")):
+            idx = 2
+        elif "last" in low:
+            idx = len(last_recs) - 1
+        else:
+            for i, rec in enumerate(last_recs):
+                name = str(rec.get("restaurant_name") or "").lower()
+                if name and name in low:
+                    idx = i
+                    break
+        if idx >= len(last_recs):
+            idx = len(last_recs) - 1
+        rec = last_recs[idx]
+        name = rec.get("restaurant_name") or "Restaurant"
+        rating = f"{rec['rating']}/5" if rec.get("rating") is not None else "Not rated"
+        cost = f"₹{rec['cost']} for two" if rec.get("cost") is not None else "Price unavailable"
+        cuisine = rec.get("cuisine") or "Cuisine not listed"
+        address = rec.get("address") or rec.get("location") or "Address unavailable"
+        pos = rec.get("positive_evidence") or rec.get("explanation") or "Verified customer reviews available."
+        neg = rec.get("negative_evidence")
+        maps = rec.get("google_maps_url")
+        lines = [
+            f"Here are the verified details for {name}:",
+            f"• Rating: {rating} | Cost: {cost}",
+            f"• Cuisine: {cuisine}",
+            f"• Address: {address}",
+            f"• Review highlight: {pos}",
+        ]
+        if neg:
+            lines.append(f"• Caution note: {neg}")
+        if maps:
+            lines.append(f"• Google Maps: {maps}")
+        return "\n".join(lines), [rec]
+
+    # comparison
+    if any(w in low for w in ("cheapest", "affordable", "lowest", "budget")):
+        priced = [r for r in last_recs if r.get("cost") is not None]
+        if not priced:
+            return "Cost details weren't available for those restaurants.", last_recs
+        cheapest = min(priced, key=lambda r: int(r["cost"]))
+        return (
+            f"The most affordable option is {cheapest['restaurant_name']} at ₹{cheapest['cost']} for two "
+            f"(Rating: {cheapest.get('rating', 'N/A')}/5, {cheapest.get('address') or cheapest.get('location') or ''})."
+        ).strip(), [cheapest]
+
+    if any(w in low for w in ("best", "highest", "top rated", "rating")):
+        rated = [r for r in last_recs if r.get("rating") is not None]
+        if not rated:
+            return "Ratings weren't available for those restaurants.", last_recs
+        best = max(rated, key=lambda r: float(r["rating"]))
+        return (
+            f"The highest-rated option is {best['restaurant_name']} with {best['rating']}/5 "
+            f"(₹{best.get('cost', 'N/A')} for two, {best.get('address') or best.get('location') or ''})."
+        ).strip(), [best]
+
+    lines = ["Here's a quick comparison of your current matches:"]
+    for i, r in enumerate(last_recs, start=1):
+        lines.append(
+            f"{i}. {r.get('restaurant_name')} — ⭐ {r.get('rating', 'N/A')}/5 | "
+            f"₹{r.get('cost', 'N/A')} for two | {r.get('cuisine') or 'Various'}"
+        )
+    return "\n".join(lines), last_recs
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat_with_vibefinder(
     payload: ChatRequest,
@@ -494,19 +617,39 @@ async def chat_with_vibefinder(
     lang = normalize_language(payload.language)
     msg = payload.message.strip()
     low = msg.lower()
+    memory_store = _get_memory_store(request)
+    session = memory_store.get_or_create(payload.conversation_id or payload.session_id)
+    cid = session.conversation_id
+    memory_store.append_turn(session, "user", msg)
+
+    def _reply(
+        *,
+        reply: str,
+        status: str = "ok",
+        recommendations: Optional[List[Dict[str, Any]]] = None,
+        turn_type: Optional[str] = None,
+    ) -> ChatResponse:
+        memory_store.append_turn(session, "assistant", reply, intent=status, turn_type=turn_type)
+        return ChatResponse(
+            status=status,
+            language=lang,
+            conversation_id=cid,
+            session_id=cid,
+            reply=reply,
+            recommendations=recommendations or [],
+        )
 
     greeting_reply = _detect_greeting_reply(msg)
     if greeting_reply is not None or is_multilingual_greeting(msg):
-        return ChatResponse(
-            status="greeting",
-            language=lang,
-            reply=greeting_reply if (lang == "en" and greeting_reply) else msg_t(lang, "greeting"),
-        )
+        session.pending_followup = None
+        reply_txt = greeting_reply if (lang == "en" and greeting_reply) else msg_t(lang, "greeting")
+        return _reply(status="greeting", reply=reply_txt, turn_type="greeting")
 
     if low == "help" or any(k in low for k in _HELP_KEYWORDS):
-        return ChatResponse(
+        session.pending_followup = None
+        return _reply(
             status="help",
-            language=lang,
+            turn_type="help",
             reply=(
                 (
                     "I can help you discover restaurants by vibe, cuisine, occasion, budget, or location! "
@@ -519,21 +662,156 @@ async def chat_with_vibefinder(
             ),
         )
 
-    if _is_out_of_domain_query(msg):
-        return ChatResponse(
-            status="out_of_domain",
-            language=lang,
-            reply=msg_t(lang, "out_of_domain"),
-            recommendations=[],
+    pending = session.pending_followup
+    is_affirmative = bool(_AFFIRMATIVE_RE.match(msg))
+    is_negative = bool(_NEGATIVE_RE.match(msg))
+
+    if is_negative:
+        session.pending_followup = None
+        return _reply(
+            status="clarify",
+            turn_type="casual",
+            reply="No problem at all! 😊 Let me know anytime if you'd like help finding a restaurant, cafe, or dining spot.",
         )
 
-    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
-    retriever = _get_retriever(request, settings)
+    if pending == "more_jokes" and is_affirmative:
+        joke = _RESTAURANT_JOKES[session.joke_index % len(_RESTAURANT_JOKES)]
+        session.joke_index += 1
+        session.pending_followup = "more_jokes"
+        memory_store.save(session)
+        return _reply(status="out_of_domain", reply=joke, turn_type="casual")
 
-    # Route all valid restaurant discovery queries through the 7-agent orchestrator
+    if pending == "confirm_discovery" and is_affirmative:
+        session.pending_followup = "ask_location"
+        memory_store.save(session)
+        return _reply(
+            status="clarify",
+            turn_type="followup",
+            reply="Great! 😊 Which area or city are you looking for a restaurant in?",
+        )
+
+    if is_affirmative and not pending:
+        session.pending_followup = "ask_location"
+        memory_store.save(session)
+        return _reply(
+            status="clarify",
+            turn_type="followup",
+            reply="Great! 😊 Which area or city are you looking for a restaurant in?",
+        )
+
+    run_query = msg
+    effective_occasion = payload.occasion
+    effective_filters = payload.filters
+
+    if pending == "ask_location":
+        loc = extract_location_intent(msg)
+        if not loc and len(msg.split()) <= 3 and not _is_out_of_domain_query(msg):
+            loc = re.sub(r"^(?:in|at|near|around)\s+", "", msg, flags=re.IGNORECASE).strip(" .?!")
+        if not loc and re.match(r"^(?:in|at|near)\s+[A-Za-z]", msg, re.IGNORECASE):
+            loc = re.sub(r"^(?:in|at|near)\s+", "", msg, flags=re.IGNORECASE).strip(" .?!")
+        if loc:
+            session.active_filters["location"] = loc
+            cost_m = re.search(r"(?:under|below|within|max|budget)?\s*(?:₹|rs\.?|inr)?\s*(\d{3,5})", low)
+            if cost_m and any(w in low for w in ("under", "below", "budget", "₹", "rs", "inr")):
+                session.active_filters["max_cost"] = int(cost_m.group(1))
+                session.pending_followup = None
+                run_query = f"restaurant in {loc} under {session.active_filters['max_cost']}"
+            else:
+                session.pending_followup = "ask_budget_or_cuisine"
+                memory_store.save(session)
+                return _reply(
+                    status="clarify",
+                    turn_type="followup",
+                    reply=f"Got it — looking in {loc}! 😊 Any preferred budget or cuisine (e.g., under ₹1000 or North Indian)?",
+                )
+
+    elif pending == "ask_budget_or_cuisine":
+        cost_m = re.search(r"(?:₹|rs\.?|inr|under|below|within|max|budget)\s*(\d{3,5})", low) or re.fullmatch(r"\s*(\d{3,5})\s*", low)
+        if cost_m:
+            session.active_filters["max_cost"] = int(cost_m.group(1))
+        loc_override = extract_location_intent(msg)
+        if loc_override:
+            session.active_filters["location"] = loc_override
+        session.pending_followup = None
+        parts = ["restaurant"]
+        if session.active_filters.get("occasion"):
+            parts.append(f"for {session.active_filters['occasion']}")
+        if session.active_filters.get("location"):
+            parts.append(f"in {session.active_filters['location']}")
+        if session.active_filters.get("max_cost"):
+            parts.append(f"under {session.active_filters['max_cost']}")
+        if not _SHOW_NOW_RE.search(low) and not cost_m and not loc_override:
+            parts.append(msg)
+        run_query = " ".join(parts)
+        effective_occasion = effective_occasion or session.active_filters.get("occasion")
+        effective_filters = RetrievalFilters(
+            location=session.active_filters.get("location"),
+            cuisine=session.active_filters.get("cuisine"),
+            max_cost=session.active_filters.get("max_cost"),
+        )
+
+    else:
+        from app.agents.coordinator import CoordinatorAgent
+
+        conv_ctx_pre = memory_store.to_coordinator_context(session)
+        pre_probe = CoordinatorAgent().create_plan(
+            query=run_query,
+            occasion=effective_occasion,
+            filters=effective_filters,
+            language=lang,
+            conversation_context=conv_ctx_pre,
+        )
+        if pre_probe.turn_type not in ("followup", "filter_modification", "details", "comparison") and _is_out_of_domain_query(msg):
+            if "joke" in low:
+                joke = _RESTAURANT_JOKES[session.joke_index % len(_RESTAURANT_JOKES)]
+                session.joke_index += 1
+                session.pending_followup = "more_jokes"
+                memory_store.save(session)
+                return _reply(status="out_of_domain", reply=joke, turn_type="casual")
+            ood_reply = build_out_of_domain_reply(msg, lang)
+            if ood_reply.strip().endswith("?"):
+                session.pending_followup = "confirm_discovery"
+                if "hang out with friends" in ood_reply.lower():
+                    session.active_filters["occasion"] = "Friends' meetup"
+                elif "movie night" in ood_reply.lower():
+                    session.active_filters["occasion"] = "Date night"
+            else:
+                session.pending_followup = None
+            memory_store.save(session)
+            return _reply(status="out_of_domain", reply=ood_reply, turn_type="unrelated")
+
+    # Let CoordinatorAgent classify new_search vs followup vs filter_modification vs details vs comparison
     from app.agents.coordinator import CoordinatorAgent
     from app.models.agentic import AgenticRecommendRequest
     from app.services.agent_orchestrator import AgentOrchestrator
+
+    conv_ctx = memory_store.to_coordinator_context(session)
+    coord_probe = CoordinatorAgent().create_plan(
+        query=run_query,
+        occasion=effective_occasion,
+        filters=effective_filters,
+        language=lang,
+        conversation_context=conv_ctx,
+    )
+    if coord_probe.turn_type in ("details", "comparison"):
+        from app.agents.decision_agent import DecisionAndRankingAgent
+
+        ans_text, ans_recs = DecisionAndRankingAgent().compare_previous_results(
+            query=msg,
+            last_recs=session.last_recommendations,
+            active_filters=session.active_filters,
+            turn_type=coord_probe.turn_type,
+        )
+        ans_status = "ok" if ans_recs else "clarify"
+        return _reply(status=ans_status, reply=ans_text, recommendations=ans_recs, turn_type=coord_probe.turn_type)
+
+    if coord_probe.turn_type == "new_search":
+        # Genuinely new search: do not carry over stale filters from an unrelated previous search
+        memory_store.reset_search_context(session)
+        conv_ctx = memory_store.to_coordinator_context(session)
+
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    retriever = _get_retriever(request, settings)
 
     db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
     orch = getattr(request.app.state, "agent_orchestrator", None) or AgentOrchestrator(
@@ -541,29 +819,43 @@ async def chat_with_vibefinder(
         settings=settings,
         sqlite_db_path=db_path,
     )
-    plan = CoordinatorAgent().create_plan(query=msg, language=lang, settings=settings)
     agentic_resp = orch.run(
-        AgenticRecommendRequest(query=msg, occasion=plan.occasion, top_k=3, language=lang)
+        AgenticRecommendRequest(
+            query=run_query,
+            occasion=effective_occasion,
+            filters=effective_filters,
+            top_k=3,
+            language=lang,
+            conversation_id=cid,
+            conversation_context=conv_ctx,
+        )
     )
 
+    if agentic_resp.status == "out_of_domain":
+        return _reply(
+            status="out_of_domain",
+            reply=agentic_resp.message or msg_t(lang, "out_of_domain"),
+            turn_type="unrelated",
+        )
+
     if agentic_resp.status == "error":
-        return ChatResponse(
+        return _reply(
             status="error",
-            language=lang,
             reply="The restaurant search index is temporarily unavailable. Please try again shortly.",
-            recommendations=[],
+            turn_type="error",
         )
 
     if agentic_resp.status == "no_matches" or not agentic_resp.restaurants:
-        return ChatResponse(
+        return _reply(
             status="insufficient_evidence",
-            language=lang,
             reply=agentic_resp.message or msg_t(lang, "no_matches"),
-            recommendations=[],
+            turn_type=coord_probe.turn_type,
         )
 
     agent_recs: List[Dict[str, Any]] = []
-    intro = msg_t(lang, "chat_cmp_intro") if plan.is_comparison_query else msg_t(lang, "chat_intro")
+    coord_meta = (agentic_resp.agent_summary or {}).get("coordinator", {})
+    is_cmp = bool(coord_meta.get("is_comparison_query"))
+    intro = msg_t(lang, "chat_cmp_intro") if is_cmp else msg_t(lang, "chat_intro")
     lines = [intro]
     for r in agentic_resp.restaurants:
         lines.append(f"• {r.name} — {r.explanation}")
@@ -585,14 +877,159 @@ async def chat_with_vibefinder(
                 "ambience_score": r.ambience_score,
                 "service_score": r.service_score,
                 "value_score": r.value_score,
+                "overall_score": r.overall_score,
                 "confidence": r.confidence,
+                "occasion": r.occasion,
+                "occasion_evidence_level": r.occasion_evidence_level,
+                "occasion_evidence": r.occasion_evidence,
                 "explanation": r.explanation,
                 "google_maps_url": r.google_maps_url,
             }
         )
-    return ChatResponse(
+
+    # Persist updated search context & recommendations in per-session memory
+    session.active_intent = "restaurant_search"
+    session.active_query = coord_meta.get("retrieval_query") or run_query
+    session.active_filters = {
+        "location": coord_meta.get("location"),
+        "cuisine": coord_meta.get("cuisine"),
+        "max_cost": coord_meta.get("max_cost"),
+        "min_rating": coord_meta.get("min_rating"),
+        "occasion": coord_meta.get("occasion"),
+        "mood": coord_meta.get("mood"),
+        "requested_aspects": list(coord_meta.get("requested_aspects") or []),
+        "review_intent": coord_meta.get("review_intent"),
+    }
+    session.last_recommendations = agent_recs
+    for rec in agent_recs:
+        rid = rec.get("restaurant_id")
+        if rid and rid not in session.shown_restaurant_ids:
+            session.shown_restaurant_ids.append(rid)
+    memory_store.save(session)
+
+    return _reply(
         status="ok",
-        language=lang,
         reply="\n".join(lines),
         recommendations=agent_recs,
+        turn_type=coord_meta.get("turn_type") or coord_probe.turn_type,
+    )
+
+
+class RestaurantDetailResponse(BaseModel):
+    """Verified restaurant details for shareable restaurant links."""
+
+    restaurant_id: str
+    restaurant_name: str
+    rating: Optional[float] = None
+    cost: Optional[int] = None
+    cuisine: Optional[str] = None
+    location: Optional[str] = None
+    address: Optional[str] = None
+    listed_in_city: Optional[str] = None
+    rest_type: Optional[str] = None
+    dish_liked: Optional[str] = None
+    review_count: Optional[int] = None
+    positive_evidence: Optional[str] = None
+    negative_evidence: Optional[str] = None
+    neutral_evidence: Optional[str] = None
+    google_maps_url: Optional[str] = None
+
+
+_VALID_RESTAURANT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+
+@router.get("/restaurants/{restaurant_id}", response_model=RestaurantDetailResponse)
+async def get_restaurant_details(restaurant_id: str, request: Request) -> RestaurantDetailResponse:
+    """Return verified SQLite + review evidence details for a shareable restaurant link."""
+    clean_id = (restaurant_id or "").strip()
+    if not _VALID_RESTAURANT_ID_RE.match(clean_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found or unavailable.")
+
+    db_path = Path(getattr(request.app.state, "sqlite_db_path", "data/processed/vibefinder.db"))
+    if not db_path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant database unavailable.")
+
+    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True)
+        try:
+            row = conn.execute(
+                "SELECT restaurant_id, name, address, location, listed_in_city, cuisines, "
+                "approx_cost_num, rate_num, rest_type, dish_liked, review_count "
+                "FROM restaurants WHERE restaurant_id = ?",
+                (clean_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        logger.warning("SQLite detail lookup failed: %s", exc)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to load restaurant details.") from exc
+
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found or unavailable.")
+
+    from app.agents.decision_agent import build_verified_maps_url
+    from app.services.guardrails import fix_mojibake, sanitize_user_facing_text
+    from app.services.sentiment_intelligence import analyze_review_sentiment, safe_preserve_review_snippet
+
+    name = fix_mojibake(row[1]) or str(row[1])
+    address = fix_mojibake(row[2])
+    location = fix_mojibake(row[3])
+    listed_in_city = fix_mojibake(row[4])
+    cuisine = fix_mojibake(row[5])
+    cost = int(row[6]) if row[6] is not None else None
+    rating = float(row[7]) if row[7] is not None else None
+    rest_type = fix_mojibake(row[8])
+    dish_liked = fix_mojibake(row[9])
+    review_count = int(row[10]) if row[10] is not None else None
+
+    pos_ev: Optional[str] = None
+    neg_ev: Optional[str] = None
+    neu_ev: Optional[str] = None
+
+    try:
+        settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+        retriever = _get_retriever(request, settings)
+        col = retriever._get_collection()
+        raw_docs = col.get(
+            where={"$and": [{"restaurant_id": {"$eq": clean_id}}, {"chunk_type": {"$eq": "review_evidence"}}]},
+            limit=4,
+            include=["documents"],
+        )
+        for doc in raw_docs.get("documents") or []:
+            cleaned = sanitize_user_facing_text(str(doc).replace("Customer Reviews:\n", "").strip())
+            if not cleaned:
+                continue
+            sent = analyze_review_sentiment(cleaned, rating_hint=rating)
+            if sent.overall == "Positive" and not pos_ev:
+                pos_ev = safe_preserve_review_snippet(cleaned, 320)
+            elif sent.overall == "Negative" and not neg_ev:
+                neg_ev = safe_preserve_review_snippet(cleaned, 320)
+            elif sent.overall == "Mixed":
+                if not pos_ev and sent.positive_clauses:
+                    pos_ev = safe_preserve_review_snippet(" ".join(sent.positive_clauses), 320)
+                if not neg_ev and (sent.hygiene_warning_clauses or sent.negative_clauses):
+                    neg_ev = safe_preserve_review_snippet(" ".join(sent.hygiene_warning_clauses or sent.negative_clauses), 320)
+            elif sent.overall == "Neutral" and not neu_ev:
+                neu_ev = safe_preserve_review_snippet(cleaned, 320)
+    except Exception:
+        # Non-blocking: SQLite details still render cleanly if ChromaDB has no chunks
+        pass
+
+    return RestaurantDetailResponse(
+        restaurant_id=str(row[0]),
+        restaurant_name=name,
+        rating=rating,
+        cost=cost,
+        cuisine=cuisine,
+        location=location,
+        address=address,
+        listed_in_city=listed_in_city,
+        rest_type=rest_type,
+        dish_liked=dish_liked,
+        review_count=review_count,
+        positive_evidence=pos_ev,
+        negative_evidence=neg_ev,
+        neutral_evidence=neu_ev,
+        google_maps_url=build_verified_maps_url(name, address, location),
     )

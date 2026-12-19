@@ -216,7 +216,7 @@ def test_api_recommend_mocked_pipeline_and_errors() -> None:
         res_422_pydantic = client.post("/api/recommend", json={"query": "dinner", "filters": {"max_cost": -50}})
         assert res_422_pydantic.status_code == 422
 
-        res_503 = client.post("/api/recommend", json={"query": "trigger_503"})
+        res_503 = client.post("/api/recommend", json={"query": "trigger_503", "occasion": "Casual dining"})
         assert res_503.status_code == 503
 
 

@@ -6,6 +6,7 @@ from typing import List, Tuple
 
 from app.models.agentic import AspectAnalysisResult, ExtractedRestaurantEvidence
 from app.services.i18n import msg_t
+from app.services.sentiment_intelligence import analyze_review_sentiment, safe_preserve_review_snippet
 
 _FOOD_POS: Tuple[str, ...] = (
     "delicious", "tasty", "flavorful", "flavourful", "fresh", "authentic",
@@ -37,18 +38,27 @@ class FoodIntelligenceAgent:
         for item in restaurant.evidence_items:
             if item.chunk_type == "restaurant_profile":
                 continue
+            sent = analyze_review_sentiment(item.text)
+            food_sent = sent.aspects.food or sent.overall
             low = item.text.lower()
             p_count = sum(1 for kw in _FOOD_POS if kw in low)
             n_count = sum(1 for kw in _FOOD_NEG if kw in low)
-            bucket = (item.sentiment_bucket or "").lower()
+            mentions_food = any(w in low for w in ("food", "dish", "biryani", "pizza", "pasta", "curry", "taste", "menu", "portion", "quality", "chinese", "noodles"))
 
-            if p_count > 0 or (n_count == 0 and "positive" in bucket and any(w in low for w in ("food", "dish", "biryani", "pizza", "pasta", "curry", "taste", "menu"))):
+            if food_sent in ("Positive", "Mixed") and (p_count > 0 or mentions_food):
                 pos_signals += max(1, p_count)
-                pos_hits.append(item.text[:220])
+                pos_text = " ".join(sent.positive_clauses) if (sent.overall == "Mixed" and sent.positive_clauses) else item.text
+                if not analyze_review_sentiment(pos_text).has_hygiene_warning:
+                    pos_hits.append(safe_preserve_review_snippet(pos_text, 240))
                 chunk_ids.append(item.chunk_id)
-            if n_count > 0 or (p_count == 0 and "negative" in bucket and any(w in low for w in ("food", "dish", "taste", "portion", "quality"))):
+            if (food_sent in ("Negative", "Mixed") and (n_count > 0 or sent.negative_signals > 0) and mentions_food) or sent.has_hygiene_warning:
                 neg_signals += max(1, n_count)
-                neg_hits.append(item.text[:220])
+                neg_text = (
+                    " ".join(sent.hygiene_warning_clauses or sent.negative_clauses)
+                    if (sent.overall == "Mixed" and (sent.hygiene_warning_clauses or sent.negative_clauses))
+                    else item.text
+                )
+                neg_hits.append(safe_preserve_review_snippet(neg_text, 240))
                 chunk_ids.append(item.chunk_id)
 
         total_signals = pos_signals + neg_signals

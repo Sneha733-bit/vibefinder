@@ -15,6 +15,7 @@ import numpy as np
 from pydantic import BaseModel, Field, ValidationError
 
 from app.services.cache import BoundedTTLCache, build_cache_key
+from app.services.location_intelligence import matches_requested_location
 from app.services.embedding_service import (
     DEFAULT_EMBEDDING_MODEL,
     EXPECTED_EMBEDDING_DIM,
@@ -156,8 +157,12 @@ def _matches_text_filters(meta: Dict[str, Any], filters: Optional[RetrievalFilte
         return True
 
     if filters.location:
-        loc_val = meta.get("location")
-        if not loc_val or filters.location.strip().lower() not in str(loc_val).lower():
+        if not matches_requested_location(
+            filters.location,
+            location=meta.get("location"),
+            address=meta.get("address"),
+            listed_in_city=meta.get("listed_in_city"),
+        ):
             return False
 
     if filters.cuisine:

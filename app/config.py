@@ -1,6 +1,8 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+import os
+import re
 from typing import Optional
 
 from pydantic import SecretStr
@@ -18,6 +20,9 @@ class Settings(BaseSettings):
     GROQ_API_KEY: Optional[SecretStr] = None
     GROQ_MODEL: str = "openai/gpt-oss-20b"
     GROQ_TIMEOUT_SECONDS: float = 15.0
+
+    # Optional public deployment URL for shareable restaurant links (never localhost)
+    PUBLIC_BASE_URL: Optional[str] = None
 
     # Primary Hugging Face dataset configuration
     DATASET_ID: str = "ManikaSaini/zomato-restaurant-recommendation"
@@ -48,6 +53,16 @@ class Settings(BaseSettings):
             return False
         raw = self.GROQ_API_KEY.get_secret_value().strip()
         return bool(raw) and raw != "your_groq_api_key_here"
+
+    @property
+    def resolved_public_base_url(self) -> Optional[str]:
+        """Return configured public URL (never localhost/127.0.0.1), or None if unset."""
+        raw = (self.PUBLIC_BASE_URL or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+        if not raw:
+            return None
+        if re.search(r"^https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:/|$)", raw, re.IGNORECASE):
+            return None
+        return raw
 
 
 @lru_cache

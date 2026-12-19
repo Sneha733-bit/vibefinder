@@ -25,6 +25,18 @@ from app.models.recommendation import (
     VibeRescueResponse,
     VibeTruthReport,
 )
+from app.services.location_intelligence import (
+    extract_location_intent,
+    matches_requested_location,
+)
+from app.services.occasion_intelligence import (
+    detect_occasion_intent,
+    evaluate_occasion_evidence,
+)
+from app.services.sentiment_intelligence import (
+    analyze_review_sentiment,
+    safe_preserve_review_snippet,
+)
 from app.services.recommendation_service import RecommendationService
 from app.services.retrieval_service import (
     RestaurantRetrievalResult,
@@ -140,31 +152,47 @@ def extract_review_themes(review_chunks: List[RetrievedChunk]) -> Tuple[List[str
     return themes, theme_counts
 
 
-def _summarize_chunks_by_sentiment(
+def _classify_chunks_4way(
     review_chunks: List[RetrievedChunk],
-) -> Tuple[List[str], List[str], List[str]]:
-    """Separate retrieved review excerpts into positive, negative, and mixed signals."""
+) -> Tuple[List[str], List[str], List[str], List[str], List[str]]:
+    """Classify complete review chunks into Positive, Negative, Neutral, and Mixed using context."""
     pos_snippets: List[str] = []
     neg_snippets: List[str] = []
+    neutral_snippets: List[str] = []
+    mixed_snippets: List[str] = []
     all_ids: List[str] = []
 
     for ch in review_chunks:
         all_ids.append(ch.chunk_id)
         doc = fix_mojibake((ch.document or "").replace("Customer Reviews:\n", "").strip()) or ""
-        snippet = doc[:240] + ("..." if len(doc) > 240 else "")
-        bucket = (ch.sentiment_bucket or "").lower()
-        if "negative" in bucket:
-            neg_snippets.append(snippet)
-        if "positive" in bucket:
+        if not doc:
+            continue
+        snippet = safe_preserve_review_snippet(doc, 320)
+        sent = analyze_review_sentiment(doc)
+        if sent.overall == "Positive":
             pos_snippets.append(snippet)
-        if not bucket or bucket in ("unknown", "mixed"):
-            low = doc.lower()
-            if any(kw in low for theme in NEGATIVE_THEMES for kw in THEME_KEYWORDS[theme]):
-                neg_snippets.append(snippet)
-            else:
-                pos_snippets.append(snippet)
+        elif sent.overall == "Negative":
+            neg_snippets.append(snippet)
+        elif sent.overall == "Mixed":
+            mixed_snippets.append(snippet)
+            if sent.positive_clauses:
+                pos_snippets.append(safe_preserve_review_snippet(" ".join(sent.positive_clauses), 320))
+            if sent.hygiene_warning_clauses:
+                neg_snippets.append(safe_preserve_review_snippet(" ".join(sent.hygiene_warning_clauses), 320))
+            elif sent.negative_clauses:
+                neg_snippets.append(safe_preserve_review_snippet(" ".join(sent.negative_clauses), 320))
+        else:
+            neutral_snippets.append(snippet)
 
-    return pos_snippets, neg_snippets, list(dict.fromkeys(all_ids))
+    return pos_snippets, neg_snippets, neutral_snippets, mixed_snippets, list(dict.fromkeys(all_ids))
+
+
+def _summarize_chunks_by_sentiment(
+    review_chunks: List[RetrievedChunk],
+) -> Tuple[List[str], List[str], List[str]]:
+    """Separate retrieved review excerpts into positive and negative signals without mislabeling neutral/positive text."""
+    pos_snippets, neg_snippets, _, _, all_ids = _classify_chunks_4way(review_chunks)
+    return pos_snippets, neg_snippets, all_ids
 
 
 def build_emotion_occasion_signal(
@@ -173,58 +201,73 @@ def build_emotion_occasion_signal(
     candidate: RestaurantRetrievalResult,
 ) -> EmotionOccasionSignal:
     """Feature A: Match query + occasion against review-derived themes (never verified labels)."""
+    effective_occasion = detect_occasion_intent(user_query, occasion)
     if not candidate.review_chunks:
         return EmotionOccasionSignal(
-            occasion=occasion,
+            occasion=effective_occasion,
             extracted_themes=[],
             suitability_status="unknown",
+            evidence_level="none",
             explanation="Insufficient customer review text in the retrieved results to assess experience or occasion fit.",
         )
 
     themes, _ = extract_review_themes(candidate.review_chunks)
+    if effective_occasion:
+        occ_eval = evaluate_occasion_evidence(
+            effective_occasion,
+            [ch.document for ch in candidate.review_chunks],
+        )
+        if occ_eval.evidence_level == "none":
+            return EmotionOccasionSignal(
+                occasion=effective_occasion,
+                extracted_themes=themes,
+                suitability_status="unknown",
+                evidence_level="none",
+                explanation=occ_eval.explanation,
+            )
+        mapped_status = "caution" if occ_eval.conflict_detected else "aligned"
+        return EmotionOccasionSignal(
+            occasion=effective_occasion,
+            extracted_themes=themes,
+            suitability_status=mapped_status,
+            evidence_level=occ_eval.evidence_level,
+            explanation=occ_eval.explanation,
+        )
+
     if not themes:
         return EmotionOccasionSignal(
-            occasion=occasion,
+            occasion=None,
             extracted_themes=[],
             suitability_status="unknown",
+            evidence_level="none",
             explanation="Retrieved reviews do not contain clear atmosphere or occasion cues for this request.",
         )
 
     query_low = (user_query or "").lower()
-    occ_low = (occasion or "").lower()
-    supporting, conflicting = OCCASION_THEME_EXPECTATIONS.get(occ_low, ((), ()))
-
-    has_conflict = any(t in conflicting for t in themes)
-    if "quiet" in query_low or "peaceful" in query_low:
-        if "noisy / loud" in themes:
-            has_conflict = True
-
-    has_support = any(t in supporting for t in themes) or any(
-        t not in NEGATIVE_THEMES for t in themes
-    )
+    has_conflict = ("quiet" in query_low or "peaceful" in query_low) and ("noisy / loud" in themes)
+    has_support = any(t not in NEGATIVE_THEMES for t in themes)
 
     if has_conflict:
         status = "caution"
         explanation = (
             f"AI-inferred from review text: themes ({', '.join(themes)}) include signals "
-            f"that may conflict with your requested experience"
-            + (f" ({occasion})." if occasion else ".")
+            f"that may conflict with your requested experience."
         )
     elif has_support:
         status = "aligned"
         explanation = (
             f"AI-inferred from review text: retrieved reviews mention themes ({', '.join(themes)}) "
-            f"consistent with your request"
-            + (f" (preference: {occasion}; not a verified restaurant attribute)." if occasion else ".")
+            f"consistent with your request."
         )
     else:
         status = "unknown"
-        explanation = "Retrieved review themes do not clearly confirm suitability for this occasion."
+        explanation = "Retrieved review themes do not clearly confirm suitability for this request."
 
     return EmotionOccasionSignal(
-        occasion=occasion,
+        occasion=None,
         extracted_themes=themes,
         suitability_status=status,
+        evidence_level="none",
         explanation=explanation,
     )
 
@@ -464,25 +507,39 @@ def build_deterministic_fallback(
             vibe_rescue=rescue,
         )
 
+    effective_occasion = detect_occasion_intent(user_query, occasion)
+    effective_location = extract_location_intent(user_query)
     recs: List[RestaurantRecommendation] = []
     seen_branch_keys: set[tuple[str, str]] = set()
     for c in strong_candidates:
-        if len(recs) >= 3:
-            break
+        if effective_location and not matches_requested_location(
+            effective_location,
+            location=c.location,
+            address=c.address,
+            listed_in_city=c.listed_in_city,
+        ):
+            continue
         branch_key = (
             (c.restaurant_name or "").strip().lower(),
             (c.location or c.address or "").strip().lower(),
         )
         if branch_key in seen_branch_keys:
             continue
+        emo = build_emotion_occasion_signal(user_query, effective_occasion, c)
+        if effective_occasion and (emo.suitability_status == "unknown" or emo.evidence_level == "none"):
+            continue
         seen_branch_keys.add(branch_key)
-        pos_snips, neg_snips, chunk_ids = _summarize_chunks_by_sentiment(c.review_chunks)
+        pos_snips, neg_snips, neutral_snips, mixed_snips, chunk_ids = _classify_chunks_4way(c.review_chunks)
         if not chunk_ids:
             chunk_ids = [ch.chunk_id for ch in c.profile_chunks[:2]]
 
-        emo = build_emotion_occasion_signal(user_query, occasion, c)
         truth = build_vibe_truth_report(user_query, c)
         confidence = "medium" if len(c.review_chunks) >= 2 else ("low" if c.review_chunks else "insufficient")
+        overall_cat = (
+            "Mixed"
+            if (mixed_snips or (pos_snips and neg_snips))
+            else ("Negative" if neg_snips and not pos_snips else ("Positive" if pos_snips else "Neutral"))
+        )
 
         rec = RestaurantRecommendation(
             restaurant_id=c.restaurant_id,
@@ -502,13 +559,16 @@ def build_deterministic_fallback(
             positive_evidence=sanitize_user_facing_text(
                 pos_snips[0]
                 if pos_snips
-                else "Profile metadata matched query; no positive review excerpts retrieved."
+                else (
+                    mixed_snips[0]
+                    if mixed_snips
+                    else (neutral_snips[0] if neutral_snips else "Profile metadata matched query; no positive review excerpts retrieved.")
+                )
             ) or "",
-            negative_evidence=sanitize_user_facing_text(
-                neg_snips[0]
-                if neg_snips
-                else "No negative review signals found in retrieved review sample."
-            ),
+            negative_evidence=sanitize_user_facing_text(neg_snips[0]) if neg_snips else None,
+            neutral_evidence=sanitize_user_facing_text(neutral_snips[0]) if neutral_snips else None,
+            mixed_evidence=sanitize_user_facing_text(mixed_snips[0]) if mixed_snips else None,
+            sentiment_category=overall_cat,
             occasion_suitability=sanitize_user_facing_text(emo.explanation) or "",
             evidence_confidence=confidence,
             source_chunk_ids=chunk_ids[:4],
@@ -518,10 +578,32 @@ def build_deterministic_fallback(
         rec.vibe_dna = build_vibe_dna_card(c, rec, emo)
         recs.append(rec)
 
+    if effective_occasion:
+        recs.sort(key=lambda r: 1 if (r.emotion_occasion and r.emotion_occasion.evidence_level == "explicit") else 0, reverse=True)
+    recs = recs[:3]
+
+    if (effective_occasion or effective_location) and not recs:
+        reason = (
+            f"I couldn't find restaurants in {effective_location} in our current dataset. "
+            "I don't want to recommend restaurants from a different city. Please try a supported location."
+            if effective_location
+            else f"No retrieved restaurants had confirmed or indirect {effective_occasion} evidence in customer reviews."
+        )
+        return RecommendationResponse(
+            status="insufficient_evidence",
+            user_query=user_query,
+            occasion=effective_occasion,
+            recommendations=[],
+            insufficient_evidence_reason=reason,
+            model_used=None,
+            error_message=error_message,
+            vibe_rescue=None,
+        )
+
     return RecommendationResponse(
         status="fallback",
         user_query=user_query,
-        occasion=occasion,
+        occasion=effective_occasion,
         recommendations=recs,
         insufficient_evidence_reason="Generated deterministically from retrieved evidence while Groq AI was unavailable.",
         model_used=None,
@@ -649,14 +731,43 @@ class GuardedRecommendationService:
             seen_ids.add(source.restaurant_id)
             seen_branch_keys.add(branch_key)
 
-            emo = build_emotion_occasion_signal(clean_query, clean_occasion, source)
-            truth = build_vibe_truth_report(clean_query, source)
+            effective_location = extract_location_intent(clean_query)
+            if effective_location and not matches_requested_location(
+                effective_location,
+                location=source.location,
+                address=source.address,
+                listed_in_city=source.listed_in_city,
+            ):
+                warnings.append(
+                    f"Excluded '{source.restaurant_id}' because its verified location does not match '{effective_location}'."
+                )
+                continue
 
-            # Enforce negative evidence visibility if negative chunks exist
+            effective_occasion = detect_occasion_intent(clean_query, clean_occasion)
+            emo = build_emotion_occasion_signal(clean_query, effective_occasion, source)
+            if effective_occasion and (emo.suitability_status == "unknown" or emo.evidence_level == "none"):
+                warnings.append(
+                    f"Excluded '{source.restaurant_id}' because reviews lacked {effective_occasion}-specific or indirect celebration evidence."
+                )
+                continue
+            truth = build_vibe_truth_report(clean_query, source)
+            pos_snips, neg_snips, neutral_snips, mixed_snips, _ = _classify_chunks_4way(source.review_chunks)
+
+            # Enforce negative evidence accuracy: never place positive/neutral reviews under negative evidence
             neg_ev = sanitize_user_facing_text(item.negative_evidence)
+            if neg_ev:
+                neg_check = analyze_review_sentiment(neg_ev)
+                if neg_check.overall in ("Positive", "Neutral") and neg_check.negative_signals == 0:
+                    neg_ev = None
             if truth.negative_signals and not neg_ev:
                 neg_ev = sanitize_user_facing_text(truth.negative_signals[0])
                 warnings.append(f"Attached omitted negative review evidence for '{source.restaurant_id}'.")
+
+            overall_cat = (
+                "Mixed"
+                if (mixed_snips or (pos_snips and neg_snips))
+                else ("Negative" if neg_snips and not pos_snips else ("Positive" if pos_snips else "Neutral"))
+            )
 
             rec = RestaurantRecommendation(
                 restaurant_id=source.restaurant_id,
@@ -672,7 +783,10 @@ class GuardedRecommendationService:
                 match_reason=sanitize_user_facing_text(item.match_reason) or "",
                 positive_evidence=sanitize_user_facing_text(item.positive_evidence) or "",
                 negative_evidence=neg_ev,
-                occasion_suitability=sanitize_user_facing_text(item.occasion_suitability) or emo.explanation,
+                neutral_evidence=sanitize_user_facing_text(neutral_snips[0]) if neutral_snips else None,
+                mixed_evidence=sanitize_user_facing_text(mixed_snips[0]) if mixed_snips else None,
+                sentiment_category=overall_cat,
+                occasion_suitability=emo.explanation if effective_occasion else (sanitize_user_facing_text(item.occasion_suitability) or emo.explanation),
                 evidence_confidence=item.evidence_confidence,
                 source_chunk_ids=valid_chunks,
                 emotion_occasion=emo,
@@ -684,16 +798,26 @@ class GuardedRecommendationService:
             if len(validated_recs) >= 3:
                 break
 
+        effective_occasion = detect_occasion_intent(clean_query, clean_occasion)
+        effective_location = extract_location_intent(clean_query)
         if not validated_recs:
-            reason = (
-                raw_resp.insufficient_evidence_reason
-                or "No recommendations remained after deterministic evidence validation."
-            )
-            rescue = build_vibe_rescue(retrieval_response, reason=reason)
+            if effective_location:
+                reason = (
+                    f"I couldn't find restaurants in {effective_location} in our current dataset. "
+                    "I don't want to recommend restaurants from a different city. Please try a supported location."
+                )
+            elif effective_occasion:
+                reason = f"No retrieved restaurants had confirmed or indirect {effective_occasion} evidence in customer reviews."
+            else:
+                reason = (
+                    raw_resp.insufficient_evidence_reason
+                    or "No recommendations remained after deterministic evidence validation."
+                )
+            rescue = None if (effective_occasion or effective_location) else build_vibe_rescue(retrieval_response, reason=reason)
             return RecommendationResponse(
                 status="insufficient_evidence",
                 user_query=clean_query,
-                occasion=clean_occasion,
+                occasion=effective_occasion,
                 recommendations=[],
                 insufficient_evidence_reason=reason,
                 model_used=raw_resp.model_used,

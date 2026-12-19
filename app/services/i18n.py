@@ -380,3 +380,59 @@ def msg_t(language: Optional[str], key: str, **kwargs) -> str:
         key, BACKEND_MESSAGES["en"].get(key, "")
     )
     return template.format(**kwargs) if kwargs else template
+
+
+_OOD_TOPIC_REPLIES: Tuple[Tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"\b(?:joke|jokes|funny|laugh|meme)\b", re.IGNORECASE),
+        "Haha! 😄 I'm mainly here to help you discover amazing restaurants. Want me to find a fun place to hang out with friends?",
+    ),
+    (
+        re.compile(r"\b(?:movie|movies|film|films|cinema|series|netflix)\b", re.IGNORECASE),
+        "I can't watch movies, but I can help you find a great restaurant for your next movie night! 🍿",
+    ),
+    (
+        re.compile(r"\b(?:who are you|what are you|your name)\b", re.IGNORECASE),
+        "I'm VibeFinder, your AI restaurant discovery assistant! 🍽️ Tell me your preferred cuisine, mood, budget, or occasion and I'll find the right dining spot.",
+    ),
+    (
+        re.compile(r"\b(?:cricket|football|soccer|match|ipl|sports)\b", re.IGNORECASE),
+        "I don't follow sports, but I can help you find a lively spot with great food to watch the next game with friends! 🏏",
+    ),
+    (
+        re.compile(r"\b(?:weather|forecast|news)\b", re.IGNORECASE),
+        "I don't track news or weather, but I'd love to help you find a cozy indoor spot or breezy rooftop restaurant for today! 🌤️",
+    ),
+    (
+        re.compile(r"\b(?:capital|president|prime minister|history|geography)\b", re.IGNORECASE),
+        "I'm focused on restaurant discovery rather than general trivia, though I'd love to help you find a great place to eat! 🍽️",
+    ),
+    (
+        re.compile(r"\b(?:python|javascript|java|code|programming|homework|equation|calculate|sql|html|css)\b", re.IGNORECASE),
+        "I can't help with coding or homework, though I can definitely find a quiet cafe or great restaurant for a study break! ☕",
+    ),
+    (
+        re.compile(r"\b(?:song|songs|music|lyrics|singer)\b", re.IGNORECASE),
+        "I can't play music, but I can help you find restaurants with live music or a great evening vibe! 🎶",
+    ),
+)
+
+
+def build_out_of_domain_reply(message: Optional[str], language: Optional[str] = "en") -> str:
+    """Return a friendly, topic-aware redirect for unrelated queries without pretending to answer them."""
+    code = normalize_language(language)
+    if code != "en":
+        return msg_t(code, "out_of_domain")
+
+    clean = re.sub(r"\s+", " ", (message or "")).strip()
+    for pat, reply in _OOD_TOPIC_REPLIES:
+        if pat.search(clean):
+            return reply
+
+    if clean:
+        snippet = clean[:48].rstrip(" ?!.")
+        return (
+            f'I\'m not able to help with "{snippet}", since VibeFinder specializes in restaurant discovery. '
+            "Tell me your preferred cuisine, mood, location, or budget and I'll find a great place to eat! 🍽️"
+        )
+    return msg_t("en", "out_of_domain")

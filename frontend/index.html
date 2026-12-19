@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=27" />
+  <link rel="stylesheet" href="/static/styles.css?v=29" />
 </head>
 <body class="intro-active">
   <!-- Cinematic 5-Second Brand Title Sequence -->
@@ -86,6 +86,7 @@
         <li><a href="#home" class="nav-link active" data-i18n="nav_home">Home</a></li>
         <li><a href="#results" class="nav-link" data-i18n="nav_explore">Explore</a></li>
         <li><a href="#occasions" class="nav-link" data-i18n="nav_occasions">Occasions</a></li>
+        <li><a href="#favorites" class="nav-link" id="navFavoritesLink" data-i18n="nav_favorites">Favorites</a></li>
         <li><a href="#how-it-works" class="nav-link" data-i18n="nav_how_it_works">How It Works</a></li>
         <li><a href="#about" class="nav-link" data-i18n="nav_about">About</a></li>
       </ul>
@@ -154,6 +155,21 @@
                   data-i18n-placeholder="query_placeholder"
                   autocomplete="off"
                 />
+                <button
+                  type="button"
+                  class="voice-mic-btn voice-mic-search"
+                  id="searchMicBtn"
+                  data-voice-state="idle"
+                  title="Speak your dining vibe"
+                  aria-label="Speak your dining vibe"
+                  aria-pressed="false"
+                >
+                  <svg class="voice-mic-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="2"/>
+                    <path d="M5 11C5 14.866 8.13401 18 12 18C15.866 18 19 14.866 19 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M12 18V21M9 21H15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </button>
               </div>
 
               <button type="submit" class="btn btn-primary search-submit" id="discoverBtn">
@@ -162,6 +178,7 @@
               </button>
             </div>
           </form>
+          <div class="voice-status hidden" id="searchVoiceStatus" role="status" aria-live="polite"></div>
 
           <!-- Popular Vibes Section -->
           <div class="popular-vibes animate-fade-up delay-4">
@@ -518,6 +535,27 @@
       </div>
     </section>
 
+    <!-- Saved Favorites Section -->
+    <section class="section favorites-section" id="favorites">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">❤️ Saved Spots</span>
+          <h2 class="section-title" data-i18n="fav_title">Your Saved Favorites</h2>
+        </div>
+
+        <div class="favorites-empty-card" id="favoritesEmptyState">
+          <div class="favorites-empty-icon" aria-hidden="true">❤️</div>
+          <h3 data-i18n="fav_empty_title">No favourites yet ❤️</h3>
+          <p data-i18n="fav_empty_desc">Explore restaurants and save the places you love!</p>
+          <button type="button" class="btn btn-primary" id="exploreFromFavsBtn" data-i18n="fav_explore_btn">
+            Explore Restaurants
+          </button>
+        </div>
+
+        <div class="cards-grid hidden" id="favoritesGrid"></div>
+      </div>
+    </section>
+
     <!-- VibeFinder AI Features -->
     <section class="section ai-features-section" id="ai-features">
       <div class="container">
@@ -613,6 +651,19 @@
     </div>
   </div>
 
+  <!-- Share Restaurant Modal -->
+  <div class="modal-backdrop hidden" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="modal-card share-modal-card">
+      <button type="button" class="modal-close" id="shareModalCloseBtn" aria-label="Close share popup">✕</button>
+      <span class="section-eyebrow">🔗 Share Vibe</span>
+      <h2 id="shareModalTitle" data-i18n="share_modal_title" style="margin:4px 0 12px;">Share Restaurant</h2>
+      <div id="shareModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="vf-toast hidden" id="vfToast" role="status" aria-live="polite"></div>
+
   <!-- Floating AI Chatbot (Starts closed; NEVER opens automatically) -->
   <div class="chatbot-widget" id="chatbotWidget">
     <button
@@ -664,6 +715,7 @@ I'm your AI restaurant assistant. What are you looking for today?
       </div>
 
       <div class="chatbot-quick-replies hidden" id="chatbotQuickReplies"></div>
+      <div class="voice-status voice-status-chat hidden" id="chatbotVoiceStatus" role="status" aria-live="polite"></div>
 
       <form class="chatbot-form" id="chatbotForm">
         <label for="chatbotInput" class="sr-only">Ask VibeFinder</label>
@@ -675,6 +727,21 @@ I'm your AI restaurant assistant. What are you looking for today?
           data-i18n-placeholder="chat_input_placeholder"
           autocomplete="off"
         />
+        <button
+          type="button"
+          class="voice-mic-btn voice-mic-chat"
+          id="chatbotMicBtn"
+          data-voice-state="idle"
+          title="Speak your dining vibe"
+          aria-label="Speak your dining vibe"
+          aria-pressed="false"
+        >
+          <svg class="voice-mic-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="2"/>
+            <path d="M5 11C5 14.866 8.13401 18 12 18C15.866 18 19 14.866 19 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M12 18V21M9 21H15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
         <button
           type="submit"
           class="chatbot-send"
@@ -692,6 +759,6 @@ I'm your AI restaurant assistant. What are you looking for today?
   </div>
 
   <script src="/static/i18n.js?v=1"></script>
-  <script src="/static/app.js?v=25"></script>
+  <script src="/static/app.js?v=36"></script>
 </body>
 </html>

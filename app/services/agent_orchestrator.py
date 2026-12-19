@@ -29,7 +29,7 @@ from app.models.agentic import (
 )
 from app.services.cache import BoundedTTLCache, build_cache_key
 from app.services.guardrails import fix_mojibake
-from app.services.i18n import msg_t
+from app.services.i18n import build_out_of_domain_reply, msg_t
 from app.services.retrieval_service import CollectionNotFoundError, SemanticRetriever
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,84 @@ def enrich_agentic_locations_from_sqlite(
         item.google_maps_url = build_verified_maps_url(item.name, item.address, item.location)
 
     return response
+
+
+def _enrich_extracted_candidates_from_sqlite(
+    candidates: List[ExtractedRestaurantEvidence],
+    db_path: Path,
+) -> None:
+    """Populate verified SQLite address/location/city onto extracted candidates before verification."""
+    if not candidates or not db_path.exists():
+        return
+    target_ids = {c.restaurant_id for c in candidates}
+    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True)
+        try:
+            placeholders = ",".join("?" for _ in target_ids)
+            rows = conn.execute(
+                f"SELECT restaurant_id, address, location, listed_in_city FROM restaurants WHERE restaurant_id IN ({placeholders})",
+                tuple(target_ids),
+            ).fetchall()
+            loc_map = {
+                str(r[0]): {"address": r[1], "location": r[2], "listed_in_city": r[3]}
+                for r in rows
+            }
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        logger.warning("SQLite candidate enrichment failed: %s", exc)
+        return
+
+    for c in candidates:
+        info = loc_map.get(c.restaurant_id)
+        if not info:
+            continue
+        if not c.address and info["address"]:
+            c.address = fix_mojibake(info["address"])
+        if not c.location and info["location"]:
+            c.location = fix_mojibake(info["location"])
+        if not c.listed_in_city and info["listed_in_city"]:
+            c.listed_in_city = fix_mojibake(info["listed_in_city"])
+
+
+def _build_no_match_message(plan: CoordinatorPlan, candidates_count: int = 0) -> str:
+    """Return a distinct, honest no-match explanation based on failure reason."""
+    if plan.location:
+        if candidates_count > 0:
+            if "hygiene" in plan.requested_aspects:
+                return (
+                    f"Hygiene and cleanliness could not be verified from available customer reviews "
+                    f"for restaurants in {plan.location}."
+                )
+            if plan.review_intent == "negative":
+                return (
+                    f"No genuine negative review evidence was found for the retrieved restaurants "
+                    f"in {plan.location}."
+                )
+            if plan.max_cost is not None:
+                return (
+                    f"No restaurants in {plan.location} matched your budget limit of "
+                    f"₹{plan.max_cost} for two with verified review evidence."
+                )
+            if plan.occasion:
+                return (
+                    f"No restaurants in {plan.location} had verified {plan.occasion.lower()} "
+                    f"review evidence in our current dataset."
+                )
+        return (
+            f"I couldn't find restaurants in {plan.location} in our current dataset. "
+            "I don't want to recommend restaurants from a different city. Please try a supported location."
+        )
+    if "hygiene" in plan.requested_aspects:
+        return "Hygiene and cleanliness could not be verified from available customer reviews."
+    if plan.review_intent == "negative":
+        return "No genuine negative review evidence was found for the retrieved restaurants."
+    if plan.max_cost is not None:
+        return f"No restaurants matched your budget limit of ₹{plan.max_cost} for two with verified review evidence."
+    if plan.occasion:
+        return f"No restaurants had verified {plan.occasion.lower()} review evidence in our current dataset."
+    return msg_t(plan.language, "no_matches")
 
 
 class AgentOrchestrator:
@@ -139,7 +217,14 @@ class AgentOrchestrator:
             priorities=request.priorities,
             language=request.language,
             settings=self.settings,
+            conversation_context=request.conversation_context,
         )
+        if request.exclude_restaurant_ids:
+            merged_excl = list(dict.fromkeys([*plan.exclude_restaurant_ids, *request.exclude_restaurant_ids]))
+            plan.exclude_restaurant_ids = merged_excl
+        if plan.min_rating is None and request.min_rating is not None:
+            plan.min_rating = request.min_rating
+        effective_top_k = plan.top_k_override or request.top_k
         steps.append(
             ExecutionStepState(
                 step_id="coordinator",
@@ -166,11 +251,25 @@ class AgentOrchestrator:
                 steps=steps,
             )
 
+        if plan.is_lodging_only:
+            return AgenticRecommendResponse(
+                status="out_of_domain",
+                language=plan.language,
+                message=(
+                    "VibeFinder searches restaurant and dining experiences only; "
+                    "our dataset does not include lodging or hotel room stays."
+                ),
+                restaurants=[],
+                agent_summary={"coordinator": "Lodging-only hotel query limitation explained"},
+                execution_metadata={"total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2)},
+                steps=steps,
+            )
+
         if plan.is_out_of_domain:
             return AgenticRecommendResponse(
                 status="out_of_domain",
                 language=plan.language,
-                message=msg_t(plan.language, "out_of_domain"),
+                message=build_out_of_domain_reply(plan.user_query, plan.language),
                 restaurants=[],
                 agent_summary={"coordinator": "Out-of-domain redirect"},
                 execution_metadata={"total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2)},
@@ -179,10 +278,15 @@ class AgentOrchestrator:
 
         cache_key = build_cache_key(
             "agentic",
-            (request.query or "").strip().lower(),
-            (request.occasion or "").strip().lower() or None,
-            request.filters,
-            request.top_k,
+            (plan.retrieval_query or request.query or "").strip().lower(),
+            (plan.occasion or request.occasion or "").strip().lower() or None,
+            plan.location,
+            plan.cuisine,
+            plan.max_cost,
+            plan.min_rating,
+            tuple(plan.requested_aspects),
+            tuple(sorted(plan.exclude_restaurant_ids)),
+            effective_top_k,
             request.priorities,
             plan.language,
         )
@@ -212,7 +316,7 @@ class AgentOrchestrator:
                 lambda: self.review_extractor.extract(
                     plan=plan,
                     filters=request.filters,
-                    top_k=max(request.top_k, 5),
+                    top_k=max(effective_top_k + len(plan.exclude_restaurant_ids), 6),
                     overfetch_k=60,
                     min_similarity=self.settings.SIMILARITY_THRESHOLD,
                 )
@@ -266,11 +370,13 @@ class AgentOrchestrator:
             )
 
         candidates: List[ExtractedRestaurantEvidence] = extraction.restaurants
+        _enrich_extracted_candidates_from_sqlite(candidates, self.sqlite_db_path)
         if not candidates:
+            no_match_msg = _build_no_match_message(plan, candidates_count=0)
             return AgenticRecommendResponse(
                 status="no_matches",
                 language=plan.language,
-                message=msg_t(plan.language, "no_matches"),
+                message=no_match_msg,
                 restaurants=[],
                 agent_summary={"review_extraction": "0 matching candidates"},
                 execution_metadata={"total_duration_ms": round((time.perf_counter() - pipeline_t0) * 1000, 2)},
@@ -341,7 +447,13 @@ class AgentOrchestrator:
         verifications_by_id: Dict[str, VerifiedRestaurantEvidence] = {}
         verified_count = 0
         for c in candidates:
-            ver = self.evidence_verifier.verify(c, aspects_by_id[c.restaurant_id], plan.language)
+            ver = self.evidence_verifier.verify(
+                c,
+                aspects_by_id[c.restaurant_id],
+                plan.language,
+                occasion=plan.occasion,
+                requested_location=plan.location,
+            )
             verifications_by_id[c.restaurant_id] = ver
             if ver.verified:
                 verified_count += 1
@@ -363,7 +475,7 @@ class AgentOrchestrator:
             candidates=candidates,
             aspects_by_id=aspects_by_id,
             verifications_by_id=verifications_by_id,
-            top_k=request.top_k,
+            top_k=effective_top_k,
             min_similarity=self.settings.SIMILARITY_THRESHOLD,
         )
         steps.append(
@@ -391,10 +503,11 @@ class AgentOrchestrator:
                 plan.language,
                 stage_timings,
             )
+            no_match_msg = _build_no_match_message(plan, candidates_count=len(candidates))
             no_match_resp = AgenticRecommendResponse(
                 status="no_matches",
                 language=plan.language,
-                message=msg_t(plan.language, "no_matches"),
+                message=no_match_msg,
                 restaurants=[],
                 agent_summary={
                     "coordinator": plan.model_dump(exclude_none=True),
@@ -419,6 +532,12 @@ class AgentOrchestrator:
             status="success",
             agentic_mode=True,
             language=plan.language,
+            message=(
+                "Note: VibeFinder's dataset contains restaurant dining venues (not lodging hotels). "
+                "Here are verified dining matches:"
+                if plan.is_hotel_query
+                else None
+            ),
             restaurants=ranked,
             agent_summary={
                 "coordinator": plan.model_dump(exclude_none=True),

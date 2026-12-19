@@ -12,6 +12,12 @@ const state = {
   language: "en",
   isSearching: false,
   loadingStageTimer: null,
+  isChatSubmitting: false,
+  chatSessionId: "vf_" + Math.random().toString(36).slice(2, 10),
+  chatContext: { location: null, occasion: null, cuisine: null, max_cost: null },
+  publicBaseUrl: null,
+  interactionsBound: false,
+  chatbotBound: false,
 };
 
 const LANG_STORAGE_KEY = "vibefinder_language";
@@ -79,6 +85,8 @@ function applyLanguage(lang, persist = true) {
     el.chatbotToggleBtn.setAttribute("title", tip);
     el.chatbotToggleBtn.setAttribute("aria-label", tip);
   }
+
+  updateVoiceLanguage(normalized);
 
   if (state.lastData && state.lastPayload) {
     renderSummary(state.lastData, state.lastPayload);
@@ -173,6 +181,8 @@ const el =
   locationInput: document.getElementById("locationInput"),
   locationOptions: document.getElementById("locationOptions"),
   queryInput: document.getElementById("queryInput"),
+  searchMicBtn: document.getElementById("searchMicBtn"),
+  searchVoiceStatus: document.getElementById("searchVoiceStatus"),
   cuisineFilter: document.getElementById("cuisineFilter"),
   budgetFilter: document.getElementById("budgetFilter"),
   ratingFilter: document.getElementById("ratingFilter"),
@@ -195,6 +205,14 @@ const el =
   detailsModal: document.getElementById("detailsModal"),
   modalBody: document.getElementById("modalBody"),
   modalCloseBtn: document.getElementById("modalCloseBtn"),
+  shareModal: document.getElementById("shareModal"),
+  shareModalBody: document.getElementById("shareModalBody"),
+  shareModalCloseBtn: document.getElementById("shareModalCloseBtn"),
+  favoritesGrid: document.getElementById("favoritesGrid"),
+  favoritesEmptyState: document.getElementById("favoritesEmptyState"),
+  favCountBadge: document.getElementById("favCountBadge"),
+  exploreFromFavsBtn: document.getElementById("exploreFromFavsBtn"),
+  vfToast: document.getElementById("vfToast"),
         useMyLocationBtn: document.getElementById("useMyLocationBtn"),
         geoStatus: document.getElementById("geoStatus"),
         chatbotToggleBtn: document.getElementById("chatbotToggleBtn"),
@@ -207,6 +225,8 @@ const el =
         chatbotQuickReplies: document.getElementById("chatbotQuickReplies"),
         chatbotForm: document.getElementById("chatbotForm"),
         chatbotInput: document.getElementById("chatbotInput"),
+        chatbotMicBtn: document.getElementById("chatbotMicBtn"),
+        chatbotVoiceStatus: document.getElementById("chatbotVoiceStatus"),
         chatbotSendBtn: document.getElementById("chatbotSendBtn"),
       }
     : {};
@@ -457,8 +477,17 @@ function renderSummary(data, payload) {
   if (payload.filters?.max_cost) parts.push(`<strong>Max Cost:</strong> ₹${escapeHtml(payload.filters.max_cost)}`);
   if (payload.filters?.min_rating) parts.push(`<strong>Min Rating:</strong> ${escapeHtml(payload.filters.min_rating)}+`);
 
+  const recs = data.recommendations || [];
+  const hasUnverifiedOccasion =
+    Boolean(payload.occasion) &&
+    recs.some((r) => (r.emotion_occasion?.suitability_status || "unknown") === "unknown");
+
   const statusLabel =
-    data.status === "ok"
+    recs.length === 0
+      ? "No Perfect Match"
+      : hasUnverifiedOccasion
+      ? "Unverified Occasion Match"
+      : data.status === "ok"
       ? "Grounded AI Match"
       : data.status === "fallback"
       ? "Deterministic Evidence Fallback"
@@ -503,8 +532,11 @@ function renderRecommendations(data) {
       } else {
         if (el.outOfDomainState) el.outOfDomainState.classList.add("hidden");
         if (noMatchReason) {
+          const customReason = (data.insufficient_evidence_reason || "").trim();
           noMatchReason.textContent =
-            "We couldn't find a restaurant that closely matches your preferences. Try adjusting your location, relaxing your budget, or exploring a broader preference.";
+            customReason && customReason.toLowerCase().includes("dataset")
+              ? customReason
+              : "We couldn't find a restaurant that closely matches your preferences. Try adjusting your location, relaxing your budget, or exploring a broader preference.";
         }
         if (noMatchState) noMatchState.classList.remove("hidden");
       }
@@ -537,8 +569,19 @@ function renderRecommendations(data) {
             : "⚖️ Vibe Checked";
 
         const occStatus = rec.emotion_occasion?.suitability_status || "unknown";
+        const occLevel = rec.emotion_occasion?.evidence_level || "none";
+        const occName = rec.emotion_occasion?.occasion || state.lastPayload?.occasion || data.occasion;
         const occClass =
           occStatus === "aligned" ? "pill-aligned" : occStatus === "caution" ? "pill-caution" : "pill-unknown";
+        const occBadgeText = occName
+          ? occLevel === "explicit"
+            ? `${occName}: Confirmed`
+            : occLevel === "indirect"
+            ? `${occName}: Indirect Suitability`
+            : occStatus === "caution"
+            ? `${occName}: Caution`
+            : `${occName}: No Evidence`
+          : "General Dining";
 
         const locationText = formatLocationDisplay(rec);
         const mapsUrl = buildGoogleMapsUrl(rec);
@@ -548,6 +591,14 @@ function renderRecommendations(data) {
           <article class="rec-card animate-fade-up">
             <div class="rec-image-wrap">
               ${renderCardImageMarkup(rec)}
+              <div class="rec-card-top-actions">
+                <button type="button" class="card-icon-btn fav-heart-btn" data-restaurant-id="${escapeHtml(getRestaurantStableId(rec))}" data-favorited="${isFavoriteRestaurant(rec) ? "true" : "false"}" data-index="${idx}" title="${isFavoriteRestaurant(rec) ? "Remove from Favorites" : "Add to Favorites"}" aria-label="${isFavoriteRestaurant(rec) ? "Remove from Favorites" : "Add to Favorites"}">
+                  ${heartIconSvg(isFavoriteRestaurant(rec))}
+                </button>
+                <button type="button" class="card-icon-btn share-btn" data-index="${idx}" title="Share restaurant" aria-label="Share restaurant">
+                  ${shareIconSvg()}
+                </button>
+              </div>
               <span class="rec-rating-pill">${escapeHtml(ratingText)}</span>
             </div>
             <div class="rec-body">
@@ -565,7 +616,7 @@ function renderRecommendations(data) {
 
               <div class="badge-row">
                 <span class="pill-badge ${truthClass}">${truthLabel}</span>
-                <span class="pill-badge ${occClass}">Occasion: ${escapeHtml(occStatus)}</span>
+                <span class="pill-badge ${occClass}">${escapeHtml(occBadgeText)}</span>
               </div>
 
               <p style="margin:0; font-size:0.92rem;">${escapeHtml(rec.match_reason)}</p>
@@ -576,10 +627,28 @@ function renderRecommendations(data) {
               </div>
 
               ${
-                rec.negative_evidence
+                rec.negative_evidence && !rec.negative_evidence.toLowerCase().startsWith("no negative review signals")
                   ? `<div class="evidence-box evidence-neg">
-                      <strong>${escapeHtml(getI18nText("card_neg_evidence"))}</strong>
+                      <strong>Negative Review Evidence</strong>
                       ${escapeHtml(summarizeEvidenceText(rec.negative_evidence))}
+                    </div>`
+                  : ""
+              }
+
+              ${
+                rec.mixed_evidence
+                  ? `<div class="evidence-box evidence-neg">
+                      <strong>Mixed Review Evidence</strong>
+                      ${escapeHtml(summarizeEvidenceText(rec.mixed_evidence))}
+                    </div>`
+                  : ""
+              }
+
+              ${
+                rec.neutral_evidence
+                  ? `<div class="evidence-box evidence-pos">
+                      <strong>Neutral Review Evidence</strong>
+                      ${escapeHtml(summarizeEvidenceText(rec.neutral_evidence))}
                     </div>`
                   : ""
               }
@@ -611,6 +680,20 @@ function renderRecommendations(data) {
       btn.addEventListener("click", () => {
         const rec = state.lastRecommendations[Number(btn.dataset.index)];
         if (rec) openDetailsModal(rec);
+      });
+    });
+
+    el.recommendationsGrid.querySelectorAll(".fav-heart-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rec = state.lastRecommendations[Number(btn.dataset.index)];
+        if (rec) toggleFavoriteRestaurant(rec);
+      });
+    });
+
+    el.recommendationsGrid.querySelectorAll(".share-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rec = state.lastRecommendations[Number(btn.dataset.index)];
+        if (rec) openShareModal(rec);
       });
     });
   }
@@ -815,6 +898,9 @@ async function runSearch() {
 }
 
 function initInteractions() {
+  if (state.interactionsBound) return;
+  state.interactionsBound = true;
+
   el.searchForm.addEventListener("submit", (e) => {
     e.preventDefault();
     runSearch();
@@ -1296,7 +1382,15 @@ function renderChatRecommendations(data) {
         <div class="chat-rec-card">
           <div class="chat-rec-head">
             <strong>${escapeHtml(rec.restaurant_name)}</strong>
-            ${confHtml}
+            <div class="chat-card-icon-actions">
+              ${confHtml}
+              <button type="button" class="card-icon-btn fav-heart-btn" data-restaurant-id="${escapeHtml(getRestaurantStableId(rec))}" data-favorited="${isFavoriteRestaurant(rec) ? "true" : "false"}" data-idx="${idx}" title="${isFavoriteRestaurant(rec) ? "Remove from Favorites" : "Add to Favorites"}" aria-label="${isFavoriteRestaurant(rec) ? "Remove from Favorites" : "Add to Favorites"}">
+                ${heartIconSvg(isFavoriteRestaurant(rec), 14)}
+              </button>
+              <button type="button" class="card-icon-btn share-btn" data-idx="${idx}" title="Share restaurant" aria-label="Share restaurant">
+                ${shareIconSvg(14)}
+              </button>
+            </div>
           </div>
           <div class="chat-rec-meta-list">
             <div>⭐ ${escapeHtml(ratingTxt)}</div>
@@ -1337,14 +1431,29 @@ function renderChatRecommendations(data) {
       if (rec) openDetailsModal(rec);
     });
   });
+  listWrap.querySelectorAll(".fav-heart-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rec = recs[Number(btn.dataset.idx)];
+      if (rec) toggleFavoriteRestaurant(rec);
+    });
+  });
+  listWrap.querySelectorAll(".share-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rec = recs[Number(btn.dataset.idx)];
+      if (rec) openShareModal(rec);
+    });
+  });
   el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
 }
 
 async function runChatRecommendationSearch() {
+  if (state.isChatSubmitting) return;
+  state.isChatSubmitting = true;
   const payload = buildChatRecommendPayload(chatState);
   const typingNode = appendChatMessage(CHAT_PROGRESS_STEPS[0], "bot");
   const stopProgress = startChatProgress(typingNode);
   if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = true;
+  if (el.chatbotInput) el.chatbotInput.readOnly = true;
 
   try {
     const res = await fetch(`${API_BASE}/api/agentic/recommend`, {
@@ -1380,12 +1489,15 @@ async function runChatRecommendationSearch() {
     stopProgress();
     if (typingNode) typingNode.textContent = "Sorry, I couldn't fetch recommendations right now. Please try again.";
   } finally {
+    state.isChatSubmitting = false;
     if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = false;
+    if (el.chatbotInput) el.chatbotInput.readOnly = false;
   }
 }
 
 function showChatbotMainMenu() {
   chatState = createChatState();
+  state.chatContext = { location: null, occasion: null, cuisine: null, max_cost: null };
   if (el.chatbotBackBtn) el.chatbotBackBtn.classList.add("hidden");
   renderChatQuickReplies([], () => {});
   const grid = document.createElement("div");
@@ -1406,6 +1518,8 @@ function showChatbotMainMenu() {
 
 function resetChatbot() {
   chatState = createChatState();
+  state.chatSessionId = "vf_" + Math.random().toString(36).slice(2, 10);
+  state.chatContext = { location: null, occasion: null, cuisine: null, max_cost: null };
   if (el.chatbotBackBtn) el.chatbotBackBtn.classList.add("hidden");
   renderChatQuickReplies([], () => {});
   if (!el.chatbotMessages) return;
@@ -1436,7 +1550,9 @@ function handleChatInteraction(choiceKey, displayLabel) {
 }
 
 function initChatbot() {
+  if (state.chatbotBound) return;
   if (!el.chatbotToggleBtn || !el.chatbotPanel || !el.chatbotCloseBtn || !el.chatbotForm) return;
+  state.chatbotBound = true;
 
   // Never open automatically: panel remains hidden until explicit user click
   el.chatbotToggleBtn.addEventListener("click", () => {
@@ -1469,7 +1585,7 @@ function initChatbot() {
 
   el.chatbotForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (el.chatbotSendBtn && el.chatbotSendBtn.disabled) return;
+    if (state.isChatSubmitting || (el.chatbotSendBtn && el.chatbotSendBtn.disabled)) return;
     const msg = (el.chatbotInput.value || "").trim();
     if (!msg) return;
 
@@ -1487,22 +1603,56 @@ function initChatbot() {
       return;
     }
 
+    state.isChatSubmitting = true;
     appendChatMessage(msg, "user");
-    el.chatbotSendBtn.disabled = true;
+    if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = true;
+    if (el.chatbotInput) el.chatbotInput.readOnly = true;
     const typingNode = appendChatMessage(CHAT_PROGRESS_STEPS[0], "bot");
     const stopProgress = startChatProgress(typingNode);
 
     try {
+      const chatFilters = {};
+      if (state.chatContext.location) chatFilters.location = state.chatContext.location;
+      if (state.chatContext.cuisine) chatFilters.cuisine = state.chatContext.cuisine;
+      if (state.chatContext.max_cost !== null && state.chatContext.max_cost !== undefined) {
+        chatFilters.max_cost = state.chatContext.max_cost;
+      }
+      const chatPayload = {
+        message: msg,
+        language: state.language || "en",
+        conversation_id: state.chatSessionId,
+        session_id: state.chatSessionId,
+        occasion: state.chatContext.occasion || null,
+        filters: Object.keys(chatFilters).length > 0 ? chatFilters : null,
+      };
       const res = await fetch(`${API_BASE}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, language: state.language || "en" }),
+        body: JSON.stringify(chatPayload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (data.conversation_id || data.session_id) {
+        state.chatSessionId = data.conversation_id || data.session_id;
+      }
       stopProgress();
       if (data.recommendations && data.recommendations.length > 0) {
-        if (typingNode) typingNode.textContent = data.reply ? data.reply.split("\n")[0] : "Here are the top evidence-grounded matches I found:";
+        const isComparisonReply = Boolean(
+          data.reply &&
+            (data.reply.includes("1. Best overall:") ||
+              data.reply.startsWith("Comparing ") ||
+              data.reply.startsWith("Here are the verified details") ||
+              data.reply.startsWith("The cheapest option") ||
+              data.reply.startsWith("For "))
+        );
+        if (typingNode) {
+          if (isComparisonReply) {
+            typingNode.style.whiteSpace = "pre-line";
+            typingNode.textContent = data.reply;
+          } else {
+            typingNode.textContent = data.reply ? data.reply.split("\n")[0] : "Here are the top evidence-grounded matches I found:";
+          }
+        }
         renderChatRecommendations(data);
       } else if (data.status === "insufficient_evidence" || data.status === "vibe_rescue" || data.status === "ok" || data.status === "fallback") {
         if (typingNode) typingNode.remove();
@@ -1523,7 +1673,9 @@ function initChatbot() {
       stopProgress();
       if (typingNode) typingNode.textContent = "Sorry, I couldn't reach VibeFinder right now. Please try again.";
     } finally {
-      el.chatbotSendBtn.disabled = false;
+      state.isChatSubmitting = false;
+      if (el.chatbotSendBtn) el.chatbotSendBtn.disabled = false;
+      if (el.chatbotInput) el.chatbotInput.readOnly = false;
       if (el.chatbotMessages) el.chatbotMessages.scrollTop = el.chatbotMessages.scrollHeight;
     }
   });
@@ -1577,6 +1729,801 @@ function initIntroLanding() {
   }
 }
 
+const SPEECH_LOCALE_FALLBACK = {
+  en: "en-IN",
+  kn: "kn-IN",
+  hi: "hi-IN",
+  ta: "ta-IN",
+  te: "te-IN",
+  ml: "ml-IN",
+  mr: "mr-IN",
+  bn: "bn-IN",
+};
+
+const voiceSession = {
+  recognition: null,
+  activeTarget: null,
+  statusState: "idle",
+  clearTimer: null,
+  silenceTimer: null,
+  noSpeechTimer: null,
+  hadFinalResult: false,
+  hadAnyResult: false,
+  hadError: false,
+  baseText: "",
+  bound: false,
+};
+
+function getSpeechLocale(langOverride) {
+  const api = getI18nApi();
+  const lang = langOverride || state.language || "en";
+  if (api && typeof api.getSpeechLocale === "function") {
+    return api.getSpeechLocale(lang);
+  }
+  return SPEECH_LOCALE_FALLBACK[lang] || "en-IN";
+}
+
+function getSpeechRecognitionConstructor() {
+  if (typeof window === "undefined") return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function mapSpeechErrorToKey(errorCode) {
+  const code = String(errorCode || "").toLowerCase();
+  if (code === "not-allowed" || code === "service-not-allowed") return "voice_err_permission";
+  if (code === "no-speech") return "voice_err_no_speech";
+  if (code === "audio-capture") return "voice_err_unavailable";
+  if (code === "aborted") return null;
+  return "voice_err_network";
+}
+
+function getVoiceElements(target) {
+  if (target === "chat") {
+    return {
+      btn: el.chatbotMicBtn,
+      input: el.chatbotInput,
+      statusBox: el.chatbotVoiceStatus,
+    };
+  }
+  return {
+    btn: el.searchMicBtn,
+    input: el.queryInput,
+    statusBox: el.searchVoiceStatus,
+  };
+}
+
+function setVoiceUiState(target, nextState, statusText = "") {
+  voiceSession.statusState = nextState;
+  const { btn, statusBox } = getVoiceElements(target);
+  if (btn) {
+    btn.setAttribute("data-voice-state", nextState);
+    const isListening = nextState === "listening";
+    btn.setAttribute("aria-pressed", isListening ? "true" : "false");
+    const tipKey = isListening ? "voice_stop_tooltip" : "voice_tooltip";
+    const tip = getI18nText(tipKey);
+    btn.setAttribute("title", tip);
+    btn.setAttribute("aria-label", tip);
+  }
+  if (statusBox) {
+    statusBox.classList.remove("voice-status-listening", "voice-status-error");
+    if (!statusText || nextState === "idle") {
+      if (!statusText) {
+        statusBox.classList.add("hidden");
+        statusBox.textContent = "";
+      } else {
+        statusBox.textContent = statusText;
+        statusBox.classList.remove("hidden");
+      }
+    } else {
+      statusBox.textContent = statusText;
+      statusBox.classList.remove("hidden");
+      if (nextState === "listening") statusBox.classList.add("voice-status-listening");
+      if (nextState === "error") statusBox.classList.add("voice-status-error");
+    }
+  }
+}
+
+function updateVoiceLanguage(lang) {
+  const tip = getI18nText("voice_tooltip", lang);
+  [el.searchMicBtn, el.chatbotMicBtn].forEach((btn) => {
+    if (!btn) return;
+    if (btn.getAttribute("data-voice-state") !== "listening") {
+      btn.setAttribute("title", tip);
+      btn.setAttribute("aria-label", tip);
+    }
+  });
+  if (voiceSession.recognition) {
+    voiceSession.recognition.lang = getSpeechLocale(lang);
+  }
+}
+
+function clearVoiceTimers() {
+  if (voiceSession.clearTimer) {
+    clearTimeout(voiceSession.clearTimer);
+    voiceSession.clearTimer = null;
+  }
+  if (voiceSession.silenceTimer) {
+    clearTimeout(voiceSession.silenceTimer);
+    voiceSession.silenceTimer = null;
+  }
+  if (voiceSession.noSpeechTimer) {
+    clearTimeout(voiceSession.noSpeechTimer);
+    voiceSession.noSpeechTimer = null;
+  }
+}
+
+function stopVoiceRecognition(abortSession = false) {
+  clearVoiceTimers();
+  const prevTarget = voiceSession.activeTarget;
+  const rec = voiceSession.recognition;
+  const hadText = voiceSession.hadFinalResult;
+  voiceSession.recognition = null;
+  voiceSession.activeTarget = null;
+  if (rec) {
+    try {
+      if (abortSession && typeof rec.abort === "function") {
+        rec.abort();
+      } else if (typeof rec.stop === "function") {
+        rec.stop();
+      }
+    } catch {
+      // Ignore already-stopped recognition errors
+    }
+  }
+  if (prevTarget) {
+    setVoiceUiState(prevTarget, "idle", hadText && !abortSession ? getI18nText("voice_ready_edit") : "");
+  }
+}
+
+function startVoiceRecognition(target) {
+  clearVoiceTimers();
+
+  // Clicking the active mic button manually stops the current recording session
+  if (voiceSession.activeTarget === target && voiceSession.recognition) {
+    stopVoiceRecognition(false);
+    return;
+  }
+
+  // Prevent simultaneous sessions across search and chatbot inputs
+  if (voiceSession.recognition) {
+    stopVoiceRecognition(true);
+  }
+
+  const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+  if (!SpeechRecognitionCtor) {
+    setVoiceUiState(target, "error", getI18nText("voice_err_unsupported"));
+    return;
+  }
+
+  const { input } = getVoiceElements(target);
+  const recognition = new SpeechRecognitionCtor();
+  recognition.lang = getSpeechLocale(state.language);
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.maxAlternatives = 1;
+
+  voiceSession.recognition = recognition;
+  voiceSession.activeTarget = target;
+  voiceSession.hadFinalResult = false;
+  voiceSession.hadAnyResult = false;
+  voiceSession.hadError = false;
+  voiceSession.baseText = input && input.value ? input.value.trim() : "";
+
+  const safeStopForSilence = () => {
+    if (voiceSession.recognition !== recognition) return;
+    try {
+      if (typeof recognition.stop === "function") {
+        recognition.stop();
+      }
+    } catch {
+      // Ignore already-stopped errors
+    }
+  };
+
+  setVoiceUiState(target, "listening", getI18nText("voice_listening"));
+
+  recognition.onstart = () => {
+    if (voiceSession.recognition !== recognition) return;
+    setVoiceUiState(target, "listening", getI18nText("voice_listening"));
+    // Guard against browsers that hang indefinitely when user stays completely silent
+    voiceSession.noSpeechTimer = setTimeout(() => {
+      if (voiceSession.recognition === recognition && !voiceSession.hadAnyResult) {
+        voiceSession.hadError = true;
+        voiceSession.recognition = null;
+        voiceSession.activeTarget = null;
+        clearVoiceTimers();
+        try {
+          if (typeof recognition.stop === "function") recognition.stop();
+        } catch {
+          // ignore
+        }
+        setVoiceUiState(target, "error", getI18nText("voice_err_no_speech"));
+      }
+    }, 7000);
+  };
+
+  recognition.onspeechstart = () => {
+    if (voiceSession.noSpeechTimer) {
+      clearTimeout(voiceSession.noSpeechTimer);
+      voiceSession.noSpeechTimer = null;
+    }
+  };
+
+  recognition.onspeechend = () => {
+    if (voiceSession.recognition !== recognition) return;
+    setVoiceUiState(target, "processing", getI18nText("voice_processing"));
+    if (voiceSession.silenceTimer) clearTimeout(voiceSession.silenceTimer);
+    voiceSession.silenceTimer = setTimeout(safeStopForSilence, 2000);
+  };
+
+  recognition.onresult = (event) => {
+    if (voiceSession.recognition !== recognition) return;
+    voiceSession.hadAnyResult = true;
+    if (voiceSession.noSpeechTimer) {
+      clearTimeout(voiceSession.noSpeechTimer);
+      voiceSession.noSpeechTimer = null;
+    }
+    if (voiceSession.silenceTimer) {
+      clearTimeout(voiceSession.silenceTimer);
+      voiceSession.silenceTimer = null;
+    }
+
+    let finalChunk = "";
+    let interimChunk = "";
+    const results = event?.results || [];
+    for (let i = 0; i < results.length; i += 1) {
+      const res = results[i];
+      const piece = res && res[0] && res[0].transcript ? String(res[0].transcript) : "";
+      if (!piece) continue;
+      if (res.isFinal) {
+        finalChunk += (finalChunk && !finalChunk.endsWith(" ") && !piece.startsWith(" ") ? " " : "") + piece;
+      } else {
+        interimChunk += (interimChunk && !interimChunk.endsWith(" ") && !piece.startsWith(" ") ? " " : "") + piece;
+      }
+    }
+
+    const spokenText = [finalChunk.trim(), interimChunk.trim()].filter(Boolean).join(" ").trim();
+    if (input && spokenText) {
+      input.value = voiceSession.baseText ? `${voiceSession.baseText} ${spokenText}` : spokenText;
+      if (typeof input.dispatchEvent === "function" && typeof Event === "function") {
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+
+    if (finalChunk.trim() && !interimChunk.trim()) {
+      voiceSession.hadFinalResult = true;
+      setVoiceUiState(target, "processing", getI18nText("voice_processing"));
+      if (input && typeof input.focus === "function") {
+        input.focus();
+      }
+      // Automatically stop recognition shortly after final utterance so mic never stays stuck listening
+      voiceSession.silenceTimer = setTimeout(safeStopForSilence, 350);
+    } else {
+      // Auto-stop if user stops speaking for 2.5s after an interim result
+      voiceSession.silenceTimer = setTimeout(safeStopForSilence, 2500);
+    }
+  };
+
+  recognition.onerror = (event) => {
+    if (voiceSession.recognition !== recognition) return;
+    clearVoiceTimers();
+    voiceSession.hadError = true;
+    voiceSession.recognition = null;
+    voiceSession.activeTarget = null;
+    const errKey = mapSpeechErrorToKey(event?.error);
+    if (!errKey) {
+      setVoiceUiState(target, "idle", "");
+      return;
+    }
+    setVoiceUiState(target, "error", getI18nText(errKey));
+  };
+
+  recognition.onend = () => {
+    clearVoiceTimers();
+    if (voiceSession.recognition === recognition) {
+      voiceSession.recognition = null;
+      voiceSession.activeTarget = null;
+    }
+    if (!voiceSession.hadError) {
+      const msg = voiceSession.hadFinalResult ? getI18nText("voice_ready_edit") : "";
+      setVoiceUiState(target, "idle", msg);
+      if (msg) {
+        voiceSession.clearTimer = setTimeout(() => {
+          setVoiceUiState(target, "idle", "");
+        }, 4500);
+      }
+    }
+  };
+
+  try {
+    recognition.start();
+  } catch {
+    clearVoiceTimers();
+    voiceSession.recognition = null;
+    voiceSession.activeTarget = null;
+    setVoiceUiState(target, "error", getI18nText("voice_err_unavailable"));
+  }
+}
+
+function initVoiceInput() {
+  if (voiceSession.bound) return;
+  voiceSession.bound = true;
+
+  if (el.searchMicBtn) {
+    el.searchMicBtn.addEventListener("click", () => startVoiceRecognition("search"));
+  }
+  if (el.chatbotMicBtn) {
+    el.chatbotMicBtn.addEventListener("click", () => startVoiceRecognition("chat"));
+  }
+  updateVoiceLanguage(state.language || "en");
+}
+
+const FAVORITES_STORAGE_KEY = "vibefinder_favorites_v1";
+let toastTimer = null;
+
+function heartIconSvg(filled = false, size = 16) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+}
+
+function shareIconSvg(size = 16) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+}
+
+function showToast(message) {
+  if (!el.vfToast) return;
+  el.vfToast.textContent = message;
+  el.vfToast.classList.remove("hidden");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    if (el.vfToast) el.vfToast.classList.add("hidden");
+  }, 2600);
+}
+
+function getRestaurantStableId(rec) {
+  if (rec && rec.restaurant_id && String(rec.restaurant_id).trim()) {
+    return String(rec.restaurant_id).trim();
+  }
+  const name = String(rec?.restaurant_name || rec?.name || "").trim().toLowerCase();
+  const loc = String(rec?.location || rec?.address || "").trim().toLowerCase();
+  return `${name}::${loc}`;
+}
+
+function normalizeFavoriteRecord(rec) {
+  const id = getRestaurantStableId(rec);
+  return {
+    restaurant_id: id,
+    restaurant_name: rec.restaurant_name || rec.name || "Restaurant",
+    rating: rec.rating ?? null,
+    cost: rec.cost ?? null,
+    cuisine: rec.cuisine || null,
+    location: rec.location || null,
+    address: rec.address || null,
+    listed_in_city: rec.listed_in_city || null,
+    image_url: rec.image_url || null,
+    match_reason: rec.match_reason || rec.explanation || "",
+    positive_evidence: rec.positive_evidence || "",
+    negative_evidence: rec.negative_evidence || null,
+    occasion_suitability: rec.occasion_suitability || "",
+    evidence_confidence: rec.evidence_confidence || "medium",
+    google_maps_url: rec.google_maps_url || buildGoogleMapsUrl(rec),
+    vibe_dna: rec.vibe_dna || null,
+    vibe_truth: rec.vibe_truth || null,
+    emotion_occasion: rec.emotion_occasion || null,
+  };
+}
+
+function loadFavorites() {
+  if (typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set();
+    return parsed.filter((item) => {
+      if (!item || typeof item !== "object") return false;
+      const id = getRestaurantStableId(item);
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function saveFavorites(list) {
+  if (typeof localStorage === "undefined") return false;
+  try {
+    localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isFavoriteRestaurant(rec) {
+  const id = getRestaurantStableId(rec);
+  if (!id) return false;
+  return loadFavorites().some((item) => getRestaurantStableId(item) === id);
+}
+
+function syncHeartButtons() {
+  if (typeof document === "undefined") return;
+  const favIds = new Set(loadFavorites().map((item) => getRestaurantStableId(item)));
+  document.querySelectorAll(".fav-heart-btn").forEach((btn) => {
+    const id = btn.getAttribute("data-restaurant-id") || "";
+    const isFav = favIds.has(id);
+    btn.setAttribute("data-favorited", isFav ? "true" : "false");
+    const label = isFav ? "Remove from Favorites" : "Add to Favorites";
+    btn.setAttribute("title", label);
+    btn.setAttribute("aria-label", label);
+    const size = btn.closest(".chat-card-icon-actions") ? 14 : 16;
+    btn.innerHTML = heartIconSvg(isFav, size);
+  });
+  if (el.favCountBadge) {
+    el.favCountBadge.textContent = String(favIds.size);
+  }
+}
+
+function toggleFavoriteRestaurant(rec) {
+  const normalized = normalizeFavoriteRecord(rec);
+  const id = getRestaurantStableId(normalized);
+  const list = loadFavorites();
+  const existingIdx = list.findIndex((item) => getRestaurantStableId(item) === id);
+  let added = false;
+  if (existingIdx >= 0) {
+    list.splice(existingIdx, 1);
+  } else {
+    list.unshift(normalized);
+    added = true;
+  }
+  saveFavorites(list);
+  syncHeartButtons();
+  renderFavoritesSection();
+  showToast(added ? "Added to Favorites ❤️" : "Removed from Favorites");
+  return added;
+}
+
+function renderFavoritesSection() {
+  if (!el.favoritesGrid || !el.favoritesEmptyState) return;
+  const favs = loadFavorites();
+  if (el.favCountBadge) el.favCountBadge.textContent = String(favs.length);
+
+  if (favs.length === 0) {
+    el.favoritesGrid.innerHTML = "";
+    el.favoritesGrid.classList.add("hidden");
+    el.favoritesEmptyState.classList.remove("hidden");
+    return;
+  }
+
+  el.favoritesEmptyState.classList.add("hidden");
+  el.favoritesGrid.classList.remove("hidden");
+  el.favoritesGrid.innerHTML = favs
+    .map((rec, idx) => {
+      const ratingText = rec.rating !== null && rec.rating !== undefined ? `${rec.rating} ★` : "Not rated";
+      const costText = rec.cost !== null && rec.cost !== undefined ? `₹${rec.cost} for two` : "Cost unavailable";
+      const locText = formatLocationDisplay(rec);
+      const mapsUrl = rec.google_maps_url || buildGoogleMapsUrl(rec);
+      return `
+        <article class="rec-card animate-fade-up">
+          <div class="rec-image-wrap">
+            ${renderCardImageMarkup(rec)}
+            <div class="rec-card-top-actions">
+              <button type="button" class="card-icon-btn fav-heart-btn" data-restaurant-id="${escapeHtml(getRestaurantStableId(rec))}" data-favorited="true" data-fav-idx="${idx}" title="Remove from Favorites" aria-label="Remove from Favorites">
+                ${heartIconSvg(true)}
+              </button>
+              <button type="button" class="card-icon-btn share-btn" data-fav-idx="${idx}" title="Share restaurant" aria-label="Share restaurant">
+                ${shareIconSvg()}
+              </button>
+            </div>
+            <span class="rec-rating-pill">${escapeHtml(ratingText)}</span>
+          </div>
+          <div class="rec-body">
+            <div>
+              <h3 class="rec-title">${escapeHtml(rec.restaurant_name)}</h3>
+              <div class="rec-meta">${escapeHtml(rec.cuisine || "Cuisine unavailable")} • ${escapeHtml(costText)}</div>
+            </div>
+            <div class="location-row">
+              <span class="loc-icon" aria-hidden="true">📍</span>
+              <span>${escapeHtml(locText)}</span>
+            </div>
+            <div class="rec-footer">
+              <div class="card-actions-row">
+                <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-maps">${escapeHtml(getI18nText("card_maps"))}</a>
+                <button type="button" class="btn btn-soft fav-view-btn" data-fav-idx="${idx}">View Restaurant</button>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm fav-remove-btn" data-fav-idx="${idx}" style="width:100%;">
+                Remove from Favorites
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  el.favoritesGrid.querySelectorAll(".fav-view-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rec = favs[Number(btn.dataset.favIdx)];
+      if (rec) openDetailsModal(rec);
+    });
+  });
+  el.favoritesGrid.querySelectorAll(".fav-remove-btn, .fav-heart-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rec = favs[Number(btn.dataset.favIdx)];
+      if (rec) toggleFavoriteRestaurant(rec);
+    });
+  });
+  el.favoritesGrid.querySelectorAll(".share-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rec = favs[Number(btn.dataset.favIdx)];
+      if (rec) openShareModal(rec);
+    });
+  });
+}
+
+function isLocalhostUrl(url) {
+  if (!url || typeof url !== "string") return true;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed === "null") return true;
+  try {
+    const parsed = new URL(trimmed);
+    const host = (parsed.hostname || "").toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1" || host === "[::1]";
+  } catch {
+    return true;
+  }
+}
+
+function getPublicShareBaseUrl() {
+  const candidates = [];
+  if (typeof window !== "undefined" && window.VIBEFINDER_PUBLIC_URL) {
+    candidates.push(String(window.VIBEFINDER_PUBLIC_URL));
+  }
+  if (state.publicBaseUrl) {
+    candidates.push(String(state.publicBaseUrl));
+  }
+  if (typeof window !== "undefined" && window.location && window.location.origin) {
+    candidates.push(String(window.location.origin));
+  }
+  for (const raw of candidates) {
+    const clean = raw.trim().replace(/\/+$/, "");
+    if (!isLocalhostUrl(clean) && /^https?:\/\//i.test(clean)) {
+      return clean;
+    }
+  }
+  return null;
+}
+
+async function loadPublicConfig() {
+  if (typeof fetch !== "function") return;
+  try {
+    const res = await fetch(`${API_BASE}/health`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.public_base_url && !isLocalhostUrl(data.public_base_url)) {
+      state.publicBaseUrl = String(data.public_base_url).trim().replace(/\/+$/, "");
+    }
+  } catch {
+    // Non-blocking config lookup
+  }
+}
+
+function buildShareUrl(rec) {
+  const base = getPublicShareBaseUrl();
+  if (!base) return null;
+  const id = getRestaurantStableId(rec);
+  return `${base}/?restaurant=${encodeURIComponent(id)}`;
+}
+
+function buildWhatsAppMessage(rec) {
+  const shareUrl = buildShareUrl(rec);
+  const name = rec.restaurant_name || rec.name || "Restaurant";
+  const ratingStr = rec.rating != null ? `${rec.rating}/5` : "Not rated";
+  const priceStr = rec.cost != null ? `\u20B9${rec.cost} for two` : "Price unavailable";
+  const locStr = formatLocationDisplay(rec);
+  const lines = [
+    "\uD83C\uDF7D\uFE0F Check out this restaurant on VibeFinder!",
+    "",
+    `Restaurant: ${name}`,
+    `\u2B50 Rating: ${ratingStr}`,
+    `\uD83D\uDCB0 Price: ${priceStr}`,
+    `\uD83D\uDCCD Location: ${locStr}`,
+  ];
+  if (shareUrl) {
+    lines.push("", "\uD83D\uDD17 View Restaurant on VibeFinder:", shareUrl);
+  }
+  return lines.join("\n");
+}
+
+function buildWhatsAppShareUrl(rec) {
+  const message = buildWhatsAppMessage(rec);
+  return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+}
+
+function buildTelegramShareUrl(rec) {
+  const shareUrl = buildShareUrl(rec);
+  const name = rec.restaurant_name || rec.name || "Restaurant";
+  const ratingStr = rec.rating != null ? `${rec.rating}/5` : "Not rated";
+  const priceStr = rec.cost != null ? `\u20B9${rec.cost} for two` : "Price unavailable";
+  const locStr = formatLocationDisplay(rec);
+  const summary = `\uD83C\uDF7D\uFE0F ${name} (\u2B50 ${ratingStr}, ${priceStr}) - ${locStr}`;
+  if (shareUrl) {
+    return `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(summary)}`;
+  }
+  return `https://t.me/share/url?url=${encodeURIComponent("https://t.me")}&text=${encodeURIComponent(buildWhatsAppMessage(rec))}`;
+}
+
+function closeShareModal() {
+  if (el.shareModal) el.shareModal.classList.add("hidden");
+}
+
+function openShareModal(rec) {
+  if (!el.shareModal || !el.shareModalBody) return;
+  const shareUrl = buildShareUrl(rec);
+  const waUrl = buildWhatsAppShareUrl(rec);
+  const tgUrl = buildTelegramShareUrl(rec);
+  const shareTextPayload = shareUrl || buildWhatsAppMessage(rec);
+  const ratingText = rec.rating != null ? `${rec.rating}/5` : "Not rated";
+  const costText = rec.cost != null ? `\u20B9${rec.cost} for two` : "Cost unavailable";
+  const locText = formatLocationDisplay(rec);
+  const descText = summarizeEvidenceText(rec.match_reason || rec.explanation || rec.positive_evidence || "", 150);
+  const fallback = pickFallbackImage(rec);
+  const imgSrc = isValidImageUrl(rec.image_url) ? rec.image_url : fallback.src;
+  const supportsNative = typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+  const linkRowHtml = shareUrl
+    ? `
+      <div class="share-link-row">
+        <input type="text" class="share-link-input" id="shareLinkInput" value="${escapeHtml(shareUrl)}" readonly aria-label="Shareable restaurant link" />
+        <button type="button" class="btn btn-primary btn-sm" id="copyShareLinkBtn">${escapeHtml(getI18nText("share_copy"))}</button>
+      </div>
+    `
+    : `
+      <div class="evidence-box evidence-neg" id="shareConfigNotice" style="margin-bottom:12px;">
+        <strong>Public Link Not Configured Locally</strong>
+        Set <code>PUBLIC_BASE_URL=https://your-app.onrender.com</code> in <code>.env</code> (or Render env vars) to include a public URL—local <code>127.0.0.1</code> URLs are never shared.
+      </div>
+      <div class="share-link-row">
+        <input type="text" class="share-link-input" id="shareLinkInput" value="Configure PUBLIC_BASE_URL in .env for public link" readonly aria-label="Share configuration notice" />
+        <button type="button" class="btn btn-primary btn-sm" id="copyShareLinkBtn">Copy Details</button>
+      </div>
+    `;
+
+  el.shareModalBody.innerHTML = `
+    <div class="share-preview-box">
+      <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(rec.restaurant_name || "Restaurant")}" class="share-preview-img" />
+      <div>
+        <h3 style="margin:0 0 4px;">${escapeHtml(rec.restaurant_name || rec.name)}</h3>
+        <div style="font-size:0.84rem; color:var(--golden-amber); margin-bottom:4px;">\u2B50 ${escapeHtml(ratingText)} • \uD83D\uDCB0 ${escapeHtml(costText)}</div>
+        <div style="font-size:0.82rem; color:var(--text-beige);">\uD83D\uDCCD ${escapeHtml(locText)}</div>
+      </div>
+    </div>
+    ${descText ? `<p style="font-size:0.88rem; color:var(--text-cream); margin:0 0 12px;">${escapeHtml(descText)}</p>` : ""}
+    ${linkRowHtml}
+    <div class="share-actions-row">
+      <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-whatsapp">
+        💬 ${escapeHtml(getI18nText("share_whatsapp"))}
+      </a>
+      <a href="${escapeHtml(tgUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-telegram">
+        ✈️ Telegram
+      </a>
+      ${supportsNative ? `<button type="button" class="btn btn-soft btn-sm" id="nativeShareBtn">📤 ${escapeHtml(getI18nText("share_native"))}</button>` : ""}
+    </div>
+  `;
+
+  el.shareModal.classList.remove("hidden");
+
+  const copyBtn = document.getElementById("copyShareLinkBtn");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(shareTextPayload);
+        } else {
+          const inp = document.getElementById("shareLinkInput");
+          if (inp && typeof inp.select === "function") {
+            inp.select();
+            document.execCommand("copy");
+          }
+        }
+        showToast(shareUrl ? "Link copied! 📋" : "Restaurant details copied! 📋");
+      } catch {
+        showToast(shareUrl ? "Link copied! 📋" : "Restaurant details copied! 📋");
+      }
+    });
+  }
+
+  const nativeBtn = document.getElementById("nativeShareBtn");
+  if (nativeBtn && supportsNative) {
+    nativeBtn.addEventListener("click", async () => {
+      try {
+        const shareData = {
+          title: `${rec.restaurant_name || "Restaurant"} – VibeFinder`,
+          text: buildWhatsAppMessage(rec),
+        };
+        if (shareUrl) shareData.url = shareUrl;
+        await navigator.share(shareData);
+      } catch {
+        // User cancelled native share sheet
+      }
+    });
+  }
+}
+
+async function handleSharedRestaurantParam() {
+  if (typeof window === "undefined" || !window.location) return false;
+  const params = new URLSearchParams(window.location.search || "");
+  const sharedId = (params.get("restaurant") || "").trim();
+  if (!sharedId) return false;
+
+  // Dismiss intro overlay immediately so shared restaurant is visible right away
+  const overlay = document.getElementById("introOverlay");
+  if (overlay) {
+    overlay.classList.add("hidden");
+    overlay.setAttribute("aria-hidden", "true");
+    if (document.body) document.body.classList.remove("intro-active");
+  }
+
+  try {
+    setLoading(true);
+    const res = await fetch(`${API_BASE}/api/restaurants/${encodeURIComponent(sharedId)}`);
+    if (!res.ok) {
+      throw new Error("This shared restaurant link is invalid or no longer available in our dataset.");
+    }
+    const detail = await res.json();
+    const rec = {
+      ...detail,
+      match_reason: detail.dish_liked
+        ? `Popular dishes: ${detail.dish_liked}`
+        : `Shared restaurant (${detail.rest_type || detail.cuisine || "Dining"})`,
+      positive_evidence: detail.positive_evidence || "Verified restaurant details loaded from VibeFinder.",
+      occasion_suitability: "General dining",
+      evidence_confidence: "medium",
+      source_chunk_ids: [],
+    };
+    const payload = { query: detail.restaurant_name, occasion: null };
+    state.lastPayload = payload;
+    const data = { status: "ok", recommendations: [rec] };
+    renderSummary(data, payload);
+    renderRecommendations(data);
+    scrollToSearchResults(data);
+    return true;
+  } catch (err) {
+    if (el.errorMessage && el.errorBanner) {
+      el.errorMessage.textContent = err.message || "Restaurant unavailable.";
+      el.errorBanner.classList.remove("hidden");
+      el.errorBanner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    return false;
+  } finally {
+    setLoading(false);
+  }
+}
+
+function initFavoritesAndSharing() {
+  renderFavoritesSection();
+  syncHeartButtons();
+
+  if (el.exploreFromFavsBtn) {
+    el.exploreFromFavsBtn.addEventListener("click", () => {
+      const target = document.getElementById("searchSection") || document.getElementById("home");
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }
+  if (el.shareModalCloseBtn) {
+    el.shareModalCloseBtn.addEventListener("click", closeShareModal);
+  }
+  if (el.shareModal) {
+    el.shareModal.addEventListener("click", (e) => {
+      if (e.target === el.shareModal) closeShareModal();
+    });
+  }
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", () => {
     initIntroLanding();
@@ -1584,7 +2531,11 @@ if (typeof document !== "undefined") {
     initScrollEffects();
     initNavigation();
     initInteractions();
+    initVoiceInput();
+    initFavoritesAndSharing();
+    loadPublicConfig();
     loadFilters();
+    handleSharedRestaurantParam();
   });
 }
 
@@ -1610,5 +2561,28 @@ if (typeof module !== "undefined" && module.exports) {
     runSearch,
     initInteractions,
     setLoading,
+    getSpeechLocale,
+    getSpeechRecognitionConstructor,
+    mapSpeechErrorToKey,
+    startVoiceRecognition,
+    stopVoiceRecognition,
+    initVoiceInput,
+    voiceSession,
+    FAVORITES_STORAGE_KEY,
+    loadFavorites,
+    saveFavorites,
+    isFavoriteRestaurant,
+    toggleFavoriteRestaurant,
+    renderFavoritesSection,
+    buildShareUrl,
+    buildWhatsAppMessage,
+    buildWhatsAppShareUrl,
+    buildTelegramShareUrl,
+    isLocalhostUrl,
+    getPublicShareBaseUrl,
+    loadPublicConfig,
+    openShareModal,
+    handleSharedRestaurantParam,
+    initFavoritesAndSharing,
   };
 }

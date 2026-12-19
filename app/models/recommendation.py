@@ -23,6 +23,7 @@ class EmotionOccasionSignal(BaseModel):
     occasion: Optional[str] = None
     extracted_themes: List[str] = Field(default_factory=list)
     suitability_status: Literal["aligned", "caution", "unknown"]
+    evidence_level: Optional[str] = None  # "explicit" | "indirect" | "none"
     explanation: str
     signal_source: str = "ai_inferred_from_review_text"
 
@@ -129,6 +130,9 @@ class RestaurantRecommendation(BaseModel):
     match_reason: str
     positive_evidence: str
     negative_evidence: Optional[str] = None
+    neutral_evidence: Optional[str] = None
+    mixed_evidence: Optional[str] = None
+    sentiment_category: Optional[str] = None  # "Positive" | "Negative" | "Neutral" | "Mixed"
     occasion_suitability: str
     evidence_confidence: Literal["high", "medium", "low", "insufficient"]
     source_chunk_ids: List[str] = Field(default_factory=list)

@@ -31,16 +31,23 @@ class ReviewExtractionAgent:
         overfetch_k: int = 60,
         min_similarity: float = 0.35,
     ) -> ReviewExtractionResult:
-        effective_filters = filters
-        if effective_filters is None and any(
-            v is not None for v in (plan.cuisine, plan.location, plan.max_cost, plan.min_rating)
-        ):
+        if filters is not None:
+            effective_filters = RetrievalFilters(
+                location=filters.location or plan.location,
+                cuisine=filters.cuisine or plan.cuisine,
+                max_cost=filters.max_cost if filters.max_cost is not None else plan.max_cost,
+                min_rating=filters.min_rating if filters.min_rating is not None else plan.min_rating,
+                chunk_type=filters.chunk_type,
+            )
+        elif any(v is not None for v in (plan.cuisine, plan.location, plan.max_cost, plan.min_rating)):
             effective_filters = RetrievalFilters(
                 cuisine=plan.cuisine,
                 location=plan.location,
                 max_cost=plan.max_cost,
                 min_rating=plan.min_rating,
             )
+        else:
+            effective_filters = None
 
         query_text = plan.retrieval_query or plan.user_query or plan.preferred_experience or plan.cuisine or "restaurant"
         retrieval: RetrievalResponse = self.retriever.retrieve(
@@ -71,7 +78,43 @@ class ReviewExtractionAgent:
             seen_texts: set[str] = set()
             dup_chunks = 0
 
-            for ch in [*cand.review_chunks, *cand.profile_chunks]:
+            # If a candidate matched only on its restaurant_profile (0 review_chunks),
+            # hydrate its actual review_evidence chunks from ChromaDB so verification has real reviews.
+            review_chunks_list = list(cand.review_chunks)
+            if not review_chunks_list and hasattr(self.retriever, "_get_collection"):
+                try:
+                    col = self.retriever._get_collection()
+                    raw_rev = col.get(
+                        where={
+                            "$and": [
+                                {"restaurant_id": {"$eq": cand.restaurant_id}},
+                                {"chunk_type": {"$eq": "review_evidence"}},
+                            ]
+                        },
+                        limit=3,
+                        include=["documents", "metadatas"],
+                    )
+                    from app.services.retrieval_service import RetrievedChunk
+
+                    r_ids = raw_rev.get("ids") or []
+                    r_docs = raw_rev.get("documents") or []
+                    r_metas = raw_rev.get("metadatas") or []
+                    for rid_c, r_doc, r_meta in zip(r_ids, r_docs, r_metas):
+                        r_meta = r_meta or {}
+                        review_chunks_list.append(
+                            RetrievedChunk(
+                                chunk_id=str(rid_c),
+                                chunk_type="review_evidence",
+                                document=str(r_doc or ""),
+                                sentiment_bucket=r_meta.get("sentiment_bucket"),
+                                cosine_distance=round(1.0 - cand.best_similarity, 4),
+                                cosine_similarity=cand.best_similarity,
+                            )
+                        )
+                except Exception:
+                    pass
+
+            for ch in [*review_chunks_list, *cand.profile_chunks]:
                 total_chunks += 1
                 raw_doc = (ch.document or "").replace("Customer Reviews:\n", "").strip()
                 cleaned = sanitize_user_facing_text(raw_doc) or ""

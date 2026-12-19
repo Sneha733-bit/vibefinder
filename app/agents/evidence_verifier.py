@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from app.models.agentic import (
     AspectAnalysisResult,
@@ -11,6 +11,9 @@ from app.models.agentic import (
     VerifiedRestaurantEvidence,
 )
 from app.services.i18n import msg_t
+from app.services.location_intelligence import matches_requested_location
+from app.services.occasion_intelligence import evaluate_occasion_evidence
+from app.services.sentiment_intelligence import analyze_review_sentiment, safe_preserve_review_snippet
 
 
 def _norm(text: str) -> str:
@@ -27,19 +30,30 @@ class EvidenceVerificationAgent:
         restaurant: ExtractedRestaurantEvidence,
         aspect_results: Dict[str, AspectAnalysisResult],
         language: str = "en",
+        occasion: Optional[str] = None,
+        requested_location: Optional[str] = None,
     ) -> VerifiedRestaurantEvidence:
         chunk_map = {item.chunk_id: item for item in restaurant.evidence_items}
-        review_texts = [
-            _norm(item.text)
+        raw_review_texts = [
+            item.text
             for item in restaurant.evidence_items
             if item.chunk_type != "restaurant_profile"
         ]
+        review_texts = [_norm(t) for t in raw_review_texts]
+        occ_assessment = evaluate_occasion_evidence(occasion, raw_review_texts)
+        loc_verified = matches_requested_location(
+            requested_location,
+            location=restaurant.location,
+            address=restaurant.address,
+            listed_in_city=restaurant.listed_in_city,
+        )
 
         verified_pos: List[str] = []
         verified_neg: List[str] = []
         verified_chunk_ids: set[str] = set()
         rejected_claims: List[str] = []
-        seen_evidence_norms: set[str] = set()
+        seen_pos_norms: set[str] = set()
+        seen_neg_norms: set[str] = set()
 
         for agent_key, res in aspect_results.items():
             if res.restaurant_id != restaurant.restaurant_id:
@@ -60,10 +74,13 @@ class EvidenceVerificationAgent:
                 sn_norm = _norm(snippet)
                 if not sn_norm:
                     continue
-                if sn_norm in seen_evidence_norms:
+                if sn_norm in seen_pos_norms:
+                    continue
+                if analyze_review_sentiment(snippet).has_hygiene_warning:
+                    rejected_claims.append(f"Rejected hygiene warning placed in positive_evidence from {agent_key}.")
                     continue
                 if any(sn_norm[:40] in rt for rt in review_texts):
-                    seen_evidence_norms.add(sn_norm)
+                    seen_pos_norms.add(sn_norm)
                     verified_pos.append(snippet)
                 else:
                     rejected_claims.append(f"Rejected ungrounded positive claim from {agent_key}.")
@@ -72,24 +89,25 @@ class EvidenceVerificationAgent:
                 sn_norm = _norm(snippet)
                 if not sn_norm:
                     continue
-                if sn_norm in seen_evidence_norms:
+                if sn_norm in seen_neg_norms:
                     continue
                 if any(sn_norm[:40] in rt for rt in review_texts):
-                    seen_evidence_norms.add(sn_norm)
+                    seen_neg_norms.add(sn_norm)
                     verified_neg.append(snippet)
                 else:
                     rejected_claims.append(f"Rejected ungrounded negative claim from {agent_key}.")
 
-        # Fallback: include top verified review chunk if aspects had sparse keyword hits
+        # Fallback: include top verified review chunk using context-aware sentiment (never bucket alone)
         if not verified_pos and not verified_neg:
             for item in restaurant.evidence_items:
                 if item.chunk_type != "restaurant_profile":
                     verified_chunk_ids.add(item.chunk_id)
-                    bucket = (item.sentiment_bucket or "").lower()
-                    if "negative" in bucket:
-                        verified_neg.append(item.text[:220])
-                    else:
-                        verified_pos.append(item.text[:220])
+                    sent = analyze_review_sentiment(item.text)
+                    snippet = safe_preserve_review_snippet(item.text, 240)
+                    if sent.overall == "Negative":
+                        verified_neg.append(snippet)
+                    elif sent.overall in ("Positive", "Mixed"):
+                        verified_pos.append(snippet)
                     if len(verified_pos) + len(verified_neg) >= 2:
                         break
 
@@ -125,6 +143,11 @@ class EvidenceVerificationAgent:
                 has_contradictions=False,
                 rejected_claims=rejected_claims,
                 missing_fields=missing_fields,
+                occasion=occ_assessment.occasion,
+                occasion_evidence_level=occ_assessment.evidence_level,
+                occasion_confidence=occ_assessment.confidence,
+                occasion_evidence=occ_assessment.supporting_snippets,
+                location_verified=loc_verified,
                 verification_note=msg_t(language, "ver_none"),
             )
 
@@ -145,6 +168,11 @@ class EvidenceVerificationAgent:
             verified_positive_evidence=verified_pos[:3],
             verified_negative_evidence=verified_neg[:2],
             verified_chunk_ids=sorted(verified_chunk_ids),
+            occasion=occ_assessment.occasion,
+            occasion_evidence_level=occ_assessment.evidence_level,
+            occasion_confidence=occ_assessment.confidence,
+            occasion_evidence=occ_assessment.supporting_snippets,
+            location_verified=loc_verified,
             verification_note=(
                 msg_t(language, "ver_conflict")
                 if has_contradictions
