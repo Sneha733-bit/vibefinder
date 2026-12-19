@@ -2310,6 +2310,19 @@ async function loadPublicConfig() {
   }
 }
 
+function buildRestaurantGoogleMapsUrl(rec) {
+  if (!rec) return null;
+  const existing = typeof rec.google_maps_url === "string" ? rec.google_maps_url.trim() : "";
+  if (existing && /^https:\/\/(?:www\.|maps\.)?google\.com\/maps/i.test(existing)) {
+    return existing;
+  }
+  const name = (rec.restaurant_name || rec.name || "").trim();
+  const address = (rec.address || rec.location || "").trim();
+  if (!name && !address) return null;
+  const query = name && address ? `${name}, ${address}` : (name || address);
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
 function buildShareUrl(rec) {
   const base = getPublicShareBaseUrl();
   if (!base) return null;
@@ -2318,21 +2331,21 @@ function buildShareUrl(rec) {
 }
 
 function buildWhatsAppMessage(rec) {
-  const shareUrl = buildShareUrl(rec);
+  const mapsUrl = buildRestaurantGoogleMapsUrl(rec);
   const name = rec.restaurant_name || rec.name || "Restaurant";
   const ratingStr = rec.rating != null ? `${rec.rating}/5` : "Not rated";
   const priceStr = rec.cost != null ? `\u20B9${rec.cost} for two` : "Price unavailable";
-  const locStr = formatLocationDisplay(rec);
+  const addrStr = (rec.address || rec.location || formatLocationDisplay(rec) || "Address unavailable").trim();
   const lines = [
-    "\uD83C\uDF7D\uFE0F Check out this restaurant on VibeFinder!",
+    "\uD83C\uDF7D\uFE0F Check out this restaurant!",
     "",
     `Restaurant: ${name}`,
     `\u2B50 Rating: ${ratingStr}`,
     `\uD83D\uDCB0 Price: ${priceStr}`,
-    `\uD83D\uDCCD Location: ${locStr}`,
+    `\uD83D\uDCCD Address: ${addrStr}`,
   ];
-  if (shareUrl) {
-    lines.push("", "\uD83D\uDD17 View Restaurant on VibeFinder:", shareUrl);
+  if (mapsUrl) {
+    lines.push("", "\uD83D\uDDFA\uFE0F Open Location in Google Maps:", mapsUrl);
   }
   return lines.join("\n");
 }
@@ -2343,16 +2356,16 @@ function buildWhatsAppShareUrl(rec) {
 }
 
 function buildTelegramShareUrl(rec) {
-  const shareUrl = buildShareUrl(rec);
+  const mapsUrl = buildRestaurantGoogleMapsUrl(rec);
   const name = rec.restaurant_name || rec.name || "Restaurant";
   const ratingStr = rec.rating != null ? `${rec.rating}/5` : "Not rated";
   const priceStr = rec.cost != null ? `\u20B9${rec.cost} for two` : "Price unavailable";
-  const locStr = formatLocationDisplay(rec);
-  const summary = `\uD83C\uDF7D\uFE0F ${name} (\u2B50 ${ratingStr}, ${priceStr}) - ${locStr}`;
-  if (shareUrl) {
-    return `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(summary)}`;
+  const addrStr = (rec.address || rec.location || formatLocationDisplay(rec) || "Address unavailable").trim();
+  const summary = `\uD83C\uDF7D\uFE0F ${name} (\u2B50 ${ratingStr}, ${priceStr}) - ${addrStr}`;
+  if (mapsUrl) {
+    return `https://t.me/share/url?url=${encodeURIComponent(mapsUrl)}&text=${encodeURIComponent(summary)}`;
   }
-  return `https://t.me/share/url?url=${encodeURIComponent("https://t.me")}&text=${encodeURIComponent(buildWhatsAppMessage(rec))}`;
+  return `https://t.me/share/url?url=${encodeURIComponent("https://maps.google.com")}&text=${encodeURIComponent(buildWhatsAppMessage(rec))}`;
 }
 
 function closeShareModal() {
@@ -2361,32 +2374,29 @@ function closeShareModal() {
 
 function openShareModal(rec) {
   if (!el.shareModal || !el.shareModalBody) return;
-  const shareUrl = buildShareUrl(rec);
+  const mapsUrl = buildRestaurantGoogleMapsUrl(rec);
   const waUrl = buildWhatsAppShareUrl(rec);
   const tgUrl = buildTelegramShareUrl(rec);
-  const shareTextPayload = shareUrl || buildWhatsAppMessage(rec);
+  const shareTextPayload = buildWhatsAppMessage(rec);
+  const copyPayload = mapsUrl || shareTextPayload;
   const ratingText = rec.rating != null ? `${rec.rating}/5` : "Not rated";
   const costText = rec.cost != null ? `\u20B9${rec.cost} for two` : "Cost unavailable";
-  const locText = formatLocationDisplay(rec);
+  const locText = (rec.address || rec.location || formatLocationDisplay(rec) || "Address unavailable").trim();
   const descText = summarizeEvidenceText(rec.match_reason || rec.explanation || rec.positive_evidence || "", 150);
   const fallback = pickFallbackImage(rec);
   const imgSrc = isValidImageUrl(rec.image_url) ? rec.image_url : fallback.src;
   const supportsNative = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
-  const linkRowHtml = shareUrl
+  const linkRowHtml = mapsUrl
     ? `
       <div class="share-link-row">
-        <input type="text" class="share-link-input" id="shareLinkInput" value="${escapeHtml(shareUrl)}" readonly aria-label="Shareable restaurant link" />
+        <input type="text" class="share-link-input" id="shareLinkInput" value="${escapeHtml(mapsUrl)}" readonly aria-label="Google Maps restaurant link" />
         <button type="button" class="btn btn-primary btn-sm" id="copyShareLinkBtn">${escapeHtml(getI18nText("share_copy"))}</button>
       </div>
     `
     : `
-      <div class="evidence-box evidence-neg" id="shareConfigNotice" style="margin-bottom:12px;">
-        <strong>Public Link Not Configured Locally</strong>
-        Set <code>PUBLIC_BASE_URL=https://your-app.onrender.com</code> in <code>.env</code> (or Render env vars) to include a public URL—local <code>127.0.0.1</code> URLs are never shared.
-      </div>
       <div class="share-link-row">
-        <input type="text" class="share-link-input" id="shareLinkInput" value="Configure PUBLIC_BASE_URL in .env for public link" readonly aria-label="Share configuration notice" />
+        <input type="text" class="share-link-input" id="shareLinkInput" value="${escapeHtml(locText)}" readonly aria-label="Restaurant address" />
         <button type="button" class="btn btn-primary btn-sm" id="copyShareLinkBtn">Copy Details</button>
       </div>
     `;
@@ -2420,7 +2430,7 @@ function openShareModal(rec) {
     copyBtn.addEventListener("click", async () => {
       try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          await navigator.clipboard.writeText(shareTextPayload);
+          await navigator.clipboard.writeText(copyPayload);
         } else {
           const inp = document.getElementById("shareLinkInput");
           if (inp && typeof inp.select === "function") {
@@ -2428,9 +2438,9 @@ function openShareModal(rec) {
             document.execCommand("copy");
           }
         }
-        showToast(shareUrl ? "Link copied! 📋" : "Restaurant details copied! 📋");
+        showToast(mapsUrl ? "Google Maps link copied! 📋" : "Restaurant details copied! 📋");
       } catch {
-        showToast(shareUrl ? "Link copied! 📋" : "Restaurant details copied! 📋");
+        showToast(mapsUrl ? "Google Maps link copied! 📋" : "Restaurant details copied! 📋");
       }
     });
   }
@@ -2440,10 +2450,10 @@ function openShareModal(rec) {
     nativeBtn.addEventListener("click", async () => {
       try {
         const shareData = {
-          title: `${rec.restaurant_name || "Restaurant"} – VibeFinder`,
-          text: buildWhatsAppMessage(rec),
+          title: `${rec.restaurant_name || "Restaurant"} – Google Maps`,
+          text: shareTextPayload,
         };
-        if (shareUrl) shareData.url = shareUrl;
+        if (mapsUrl) shareData.url = mapsUrl;
         await navigator.share(shareData);
       } catch {
         // User cancelled native share sheet
@@ -2574,6 +2584,7 @@ if (typeof module !== "undefined" && module.exports) {
     isFavoriteRestaurant,
     toggleFavoriteRestaurant,
     renderFavoritesSection,
+    buildRestaurantGoogleMapsUrl,
     buildShareUrl,
     buildWhatsAppMessage,
     buildWhatsAppShareUrl,

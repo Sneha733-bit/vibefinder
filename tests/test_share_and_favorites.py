@@ -253,7 +253,7 @@ def test_favorites_persistence_dedup_share_modal_and_deeplink_via_node() -> None
         app.toggleFavoriteRestaurant(r2);
         const emptyAfterRemove = !elementsById.favoritesEmptyState.classList.contains("hidden");
 
-        // Share URL + WhatsApp (Frosting Flavours UTF-8 format) + Share Modal + Copy + Native Share
+        // Share URL + WhatsApp (Direct Google Maps format) + Share Modal + Copy + Native Share
         const frosting = {
           restaurant_id: "r_frost",
           restaurant_name: "Frosting Flavours",
@@ -261,7 +261,18 @@ def test_favorites_persistence_dedup_share_modal_and_deeplink_via_node() -> None
           cost: 150,
           address: "Tower 5, Prestige Tranquility, Budigere Cross, Whitefield, Bangalore",
         };
+        const spicy = {
+          restaurant_id: "r_spicy",
+          restaurant_name: "Spicy & Sweet Bites",
+          rating: 4.2,
+          cost: 400,
+          address: "12th Main, Indiranagar, Bengaluru",
+          google_maps_url: "https://www.google.com/maps/search/?api=1&query=Spicy+%26+Sweet+Bites%2C+12th+Main%2C+Indiranagar%2C+Bengaluru",
+        };
         const waMsg = app.buildWhatsAppMessage(frosting);
+        const mapsUrlFrost = app.buildRestaurantGoogleMapsUrl(frosting);
+        const mapsUrlSpicy = app.buildRestaurantGoogleMapsUrl(spicy);
+        const waMsgSpicy = app.buildWhatsAppMessage(spicy);
         const shareUrl = app.buildShareUrl(r1);
         const waUrl = app.buildWhatsAppShareUrl(frosting);
         const tgUrl = app.buildTelegramShareUrl(frosting);
@@ -272,13 +283,13 @@ def test_favorites_persistence_dedup_share_modal_and_deeplink_via_node() -> None
         nativeBtn.dispatch("click");
         await new Promise((r) => setTimeout(r, 15));
 
-        // Localhost URL must NEVER be shared when no public URL is configured, yet WhatsApp/Telegram buttons remain usable
+        // Works locally without PUBLIC_BASE_URL because Google Maps URL is used directly
         global.window.location.origin = "http://127.0.0.1:8000";
         app.state.publicBaseUrl = null;
         const localShareUrl = app.buildShareUrl(frosting);
+        const localMapsUrl = app.buildRestaurantGoogleMapsUrl(frosting);
         app.openShareModal(frosting);
         const localModalHtml = elementsById.shareModalBody.innerHTML;
-        const localNoticeShown = localModalHtml.includes("shareConfigNotice");
         const localStillHasWaAndTg = localModalHtml.includes("api.whatsapp.com/send") && localModalHtml.includes("t.me/share/url");
         global.window.location.origin = "https://vibefinder.example";
 
@@ -301,11 +312,14 @@ def test_favorites_persistence_dedup_share_modal_and_deeplink_via_node() -> None
           toastRemove,
           emptyAfterRemove,
           shareUrl,
+          mapsUrlFrost,
+          mapsUrlSpicy,
           waMsg,
+          waMsgSpicy,
           waUrl,
           tgUrl,
           localShareUrl,
-          localNoticeShown,
+          localMapsUrl,
           localStillHasWaAndTg,
           shareModalOpen,
           hasWaInModal: shareHtml.includes("https://api.whatsapp.com/send?text="),
@@ -329,24 +343,33 @@ def test_favorites_persistence_dedup_share_modal_and_deeplink_via_node() -> None
     assert res["toastRemove"] == "Removed from Favorites"
     assert res["emptyAfterRemove"] is True
     assert res["shareUrl"] == "https://vibefinder.example/?restaurant=r1"
-    assert "🍽️ Check out this restaurant on VibeFinder!" in res["waMsg"]
+    expected_frost_maps = (
+        "https://www.google.com/maps/search/?api=1&query="
+        "Frosting%20Flavours%2C%20Tower%205%2C%20Prestige%20Tranquility%2C%20Budigere%20Cross%2C%20Whitefield%2C%20Bangalore"
+    )
+    assert res["mapsUrlFrost"] == expected_frost_maps
+    assert res["mapsUrlSpicy"] == "https://www.google.com/maps/search/?api=1&query=Spicy+%26+Sweet+Bites%2C+12th+Main%2C+Indiranagar%2C+Bengaluru"
+    assert "🍽️ Check out this restaurant!" in res["waMsg"]
     assert "Restaurant: Frosting Flavours" in res["waMsg"]
     assert "⭐ Rating: 3.8/5" in res["waMsg"]
     assert "💰 Price: ₹150 for two" in res["waMsg"]
-    assert "📍 Location: Tower 5, Prestige Tranquility, Budigere Cross, Whitefield, Bangalore" in res["waMsg"]
-    assert "🔗 View Restaurant on VibeFinder:" in res["waMsg"]
-    assert "https://vibefinder.example/?restaurant=r_frost" in res["waMsg"]
+    assert "📍 Address: Tower 5, Prestige Tranquility, Budigere Cross, Whitefield, Bangalore" in res["waMsg"]
+    assert "🗺️ Open Location in Google Maps:" in res["waMsg"]
+    assert expected_frost_maps in res["waMsg"]
+    assert "vibefinder.example" not in res["waMsg"]
+    assert "127.0.0.1" not in res["waMsg"]
+    assert res["mapsUrlSpicy"] in res["waMsgSpicy"]
     assert "\ufffd" not in res["waMsg"]
     assert res["waUrl"].startswith("https://api.whatsapp.com/send?text=")
     assert res["tgUrl"].startswith("https://t.me/share/url?")
     assert res["hasTgInModal"] is True
     assert res["localShareUrl"] is None
-    assert res["localNoticeShown"] is True
+    assert res["localMapsUrl"] == expected_frost_maps
     assert res["localStillHasWaAndTg"] is True
     assert res["shareModalOpen"] is True
     assert res["hasWaInModal"] is True
-    assert res["copiedText"] == "https://vibefinder.example/?restaurant=r1"
-    assert res["nativeSharedUrl"] == "https://vibefinder.example/?restaurant=r1"
+    assert res["copiedText"] == "https://www.google.com/maps/search/?api=1&query=Amber%20Kitchen%2C%20Indiranagar"
+    assert res["nativeSharedUrl"] == "https://www.google.com/maps/search/?api=1&query=Amber%20Kitchen%2C%20Indiranagar"
     assert res["deepValid"] is True
     assert res["hasSharedName"] is True
     assert res["deepInvalid"] is False
