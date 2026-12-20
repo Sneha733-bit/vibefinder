@@ -1,0 +1,26 @@
+VibeFinder Demo Video – Complete Narration Script (2m 40s / 160s)
+==================================================================
+
+[00:00 – 00:10] Scene 1 – Opening
+Welcome to VibeFinder. Discover restaurants beyond ratings, and find the dining experience you truly love.
+
+[00:10 – 00:25] Scene 2 – Introduction
+Finding the right restaurant is not always easy. People look for more than good ratings. They want the right food, ambience, and experience for their occasion.
+
+[00:25 – 00:50] Scene 3 – Restaurant Discovery
+With VibeFinder, you can choose a mood, select an occasion, or simply type what you are looking for. Let's search for a restaurant with excellent food and beautiful ambience in Bengaluru. VibeFinder searches real customer reviews and returns verified restaurant matches.
+
+[00:50 – 01:10] Scene 4 – Restaurant Recommendation Details
+VibeFinder analyses customer reviews and provides recommendations with supporting evidence. Each card displays the restaurant name, rating, cost for two, verified location, Vibe DNA scores, positive and negative review highlights, and a direct Google Maps link.
+
+[01:10 – 01:40] Scene 5 – Multi-Agent AI System
+VibeFinder uses seven specialized agents. Each agent performs a different task. The Coordinator Agent understands the user request. Review Extraction retrieves relevant customer reviews. Food, Experience, and Value Intelligence Agents analyse taste, ambience, service, and price together. The Evidence Verification Agent checks supporting evidence, and the Decision and Ranking Agent ranks the most suitable restaurants.
+
+[01:40 – 02:00] Scene 6 – Chatbot Demonstration
+Open the VibeFinder AI assistant for conversational discovery. Here, we ask for a birthday celebration restaurant in Bengaluru, receive verified matches, and ask a follow-up question while the chatbot remembers our conversation context.
+
+[02:00 – 02:20] Scene 7 – Additional Features
+VibeFinder also includes an eight-language selector, browser voice-to-text search, saving restaurants to Favourites, and sharing restaurant details with direct Google Maps links.
+
+[02:20 – 02:40] Scene 8 – Closing
+VibeFinder – Discover Your Perfect Dining Experience. Thank you!

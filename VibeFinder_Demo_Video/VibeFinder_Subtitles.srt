@@ -1,0 +1,63 @@
+1
+00:00:00,350 --> 00:00:03,968
+Welcome to VibeFinder — Discover Restaurants Beyond Ratings.
+
+2
+00:00:04,088 --> 00:00:08,510
+Find the dining experience you truly love.
+
+3
+00:00:09,750 --> 00:00:15,280
+Finding the right restaurant is not always easy. People look for more than good ratings.
+
+4
+00:00:15,400 --> 00:00:20,930
+They want the right food, ambience, and experience for their occasion.
+
+5
+00:00:24,150 --> 00:00:33,005
+Choose a mood, pick an occasion, or search: excellent food and beautiful ambience in Bengaluru.
+
+6
+00:00:33,125 --> 00:00:41,980
+VibeFinder searches real customer reviews and returns verified restaurant matches.
+
+7
+00:00:48,550 --> 00:00:57,440
+VibeFinder analyses customer reviews and provides recommendations with supporting evidence.
+
+8
+00:00:57,560 --> 00:01:06,450
+View rating, cost for two, verified location, Vibe DNA scores, and Google Maps link.
+
+9
+00:01:07,950 --> 00:01:18,653
+VibeFinder uses seven specialized agents. Each agent performs a different task.
+
+10
+00:01:18,773 --> 00:01:29,476
+Coordinator, Review Extraction, Food, Experience, and Value Agents analyse reviews together.
+
+11
+00:01:29,596 --> 00:01:38,770
+Evidence Verification checks reliability, and Decision & Ranking selects the best matches.
+
+12
+00:01:39,330 --> 00:01:47,335
+Open the VibeFinder AI assistant and ask for a birthday celebration restaurant in Bengaluru.
+
+13
+00:01:47,455 --> 00:01:55,460
+Ask follow-up questions naturally while the chatbot remembers your conversation context.
+
+14
+00:01:58,730 --> 00:02:04,440
+Switch across 8 languages or use voice-to-text search with the microphone button.
+
+15
+00:02:04,560 --> 00:02:10,270
+Save restaurants to Favourites and share them with direct Google Maps links.
+
+16
+00:02:18,130 --> 00:02:24,780
+VibeFinder — Discover Your Perfect Dining Experience. Thank You!

@@ -1,0 +1,37 @@
+VibeFinder Demo Video – Scene-by-Scene Description
+====================================================
+
+Resolution: 1920 x 1080 (16:9) | Frame Rate: 30 FPS | Total Duration: 160 seconds (2m 40s)
+
+Scene 1 – Opening (00:00 – 00:10)
+- Animated VibeFinder chef-hat logo reveal over dark restaurant dining ambience.
+- Displays "Discover Restaurants Beyond Ratings" followed by "Find the Experience You Love."
+
+Scene 2 – Introduction (00:10 – 00:25)
+- Real screen recording of the VibeFinder landing page (http://127.0.0.1:8000).
+- Smooth pan across the hero search area, Mood Explorer, and Occasion cards.
+
+Scene 3 – Restaurant Discovery (00:25 – 00:50)
+- Real browser interaction: typing "Find a restaurant with excellent food and beautiful ambience in Bengaluru."
+- Clicking "Discover My Vibe" and showing the actual returned restaurant recommendations.
+
+Scene 4 – Restaurant Recommendation Details (00:50 – 01:10)
+- Real UI view of a recommended restaurant card and detail highlights:
+  restaurant name, rating, cost for two, verified location, food & ambience review evidence, Vibe DNA scores, and Google Maps link.
+
+Scene 5 – Multi-Agent AI System (01:10 – 01:40)
+- Clearly labeled explanatory animation of all 7 agents:
+  1. Coordinator Agent  2. Review Extraction Agent  3. Food Intelligence Agent
+  4. Experience Intelligence Agent  5. Value Intelligence Agent
+  6. Evidence Verification Agent  7. Decision and Ranking Agent
+
+Scene 6 – Chatbot Demonstration (01:40 – 02:00)
+- Real browser interaction opening the floating AI robot chatbot in split-screen mode.
+- Sending "Find a good restaurant for a birthday celebration in Bengaluru.", viewing real recommendations, and sending a contextual follow-up ("Which one is cheapest?").
+
+Scene 7 – Additional Features (02:00 – 02:20)
+- Real browser interactions demonstrating the 8-language selector, voice-to-text microphone button, adding a restaurant to Favourites, opening the Share modal, and showing the direct Google Maps link.
+
+Scene 8 – Closing (02:20 – 02:40)
+- Animated VibeFinder logo over warm restaurant backdrop displaying:
+  "VibeFinder – Discover Your Perfect Dining Experience." and "Thank You!"

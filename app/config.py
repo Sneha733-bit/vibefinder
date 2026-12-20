@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     DATASET_REVISION: Optional[str] = "refs/convert/parquet"
     DATASET_CACHE_DIR: str = "data/raw/hf_cache"
 
+    # Feedback persistence & protected admin dashboard key
+    FEEDBACK_DB_PATH: str = "data/processed/vibefinder_feedback.db"
+    FEEDBACK_ADMIN_KEY: SecretStr = SecretStr("vibefinder-admin")
+
     # Persistent ChromaDB vector store configuration
     CHROMA_DB_DIR: str = "data/vector_store/chroma_db"
     CHROMA_COLLECTION_NAME: str = "vibefinder_restaurants"

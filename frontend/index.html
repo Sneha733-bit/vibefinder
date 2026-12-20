@@ -88,6 +88,7 @@
         <li><a href="#occasions" class="nav-link" data-i18n="nav_occasions">Occasions</a></li>
         <li><a href="#favorites" class="nav-link" id="navFavoritesLink" data-i18n="nav_favorites">Favorites</a></li>
         <li><a href="#how-it-works" class="nav-link" data-i18n="nav_how_it_works">How It Works</a></li>
+        <li><a href="#feedback" class="nav-link" id="navFeedbackLink">Feedback</a></li>
         <li><a href="#about" class="nav-link" data-i18n="nav_about">About</a></li>
       </ul>
 
@@ -621,6 +622,118 @@
         </div>
       </div>
     </section>
+
+    <!-- User Feedback Section -->
+    <section class="feedback-section section-spacing" id="feedback">
+      <div class="container">
+        <div class="section-header" data-reveal>
+          <span class="section-eyebrow">Share Your Experience</span>
+          <h2>Help Us Make VibeFinder Better</h2>
+          <p>Your experience matters. Share your thoughts and help us improve.</p>
+        </div>
+
+        <div class="feedback-card" id="feedbackCard" data-reveal>
+          <form id="feedbackForm" novalidate>
+            <div class="feedback-section-block">
+              <div class="feedback-block-title">Rate Your Experience</div>
+              <div class="feedback-ratings-grid">
+                <div class="feedback-rating-box">
+                  <span class="feedback-label">Overall Experience <span class="feedback-req">*</span></span>
+                  <div class="star-rating" data-rating-field="overall_rating" role="radiogroup" aria-label="Overall experience rating">
+                    <button type="button" class="star-btn" data-value="1" aria-label="1 star">★</button>
+                    <button type="button" class="star-btn" data-value="2" aria-label="2 stars">★</button>
+                    <button type="button" class="star-btn" data-value="3" aria-label="3 stars">★</button>
+                    <button type="button" class="star-btn" data-value="4" aria-label="4 stars">★</button>
+                    <button type="button" class="star-btn" data-value="5" aria-label="5 stars">★</button>
+                  </div>
+                  <span class="star-hint" id="overall_ratingHint">Select 1–5 stars</span>
+                </div>
+
+                <div class="feedback-rating-box">
+                  <span class="feedback-label">Website Usability <span class="feedback-req">*</span></span>
+                  <div class="star-rating" data-rating-field="usability_rating" role="radiogroup" aria-label="Website usability rating">
+                    <button type="button" class="star-btn" data-value="1" aria-label="1 star">★</button>
+                    <button type="button" class="star-btn" data-value="2" aria-label="2 stars">★</button>
+                    <button type="button" class="star-btn" data-value="3" aria-label="3 stars">★</button>
+                    <button type="button" class="star-btn" data-value="4" aria-label="4 stars">★</button>
+                    <button type="button" class="star-btn" data-value="5" aria-label="5 stars">★</button>
+                  </div>
+                  <span class="star-hint" id="usability_ratingHint">Select 1–5 stars</span>
+                </div>
+
+                <div class="feedback-rating-box">
+                  <span class="feedback-label">Recommendation Quality <span class="feedback-req">*</span></span>
+                  <div class="star-rating" data-rating-field="recommendation_rating" role="radiogroup" aria-label="Restaurant recommendation quality rating">
+                    <button type="button" class="star-btn" data-value="1" aria-label="1 star">★</button>
+                    <button type="button" class="star-btn" data-value="2" aria-label="2 stars">★</button>
+                    <button type="button" class="star-btn" data-value="3" aria-label="3 stars">★</button>
+                    <button type="button" class="star-btn" data-value="4" aria-label="4 stars">★</button>
+                    <button type="button" class="star-btn" data-value="5" aria-label="5 stars">★</button>
+                  </div>
+                  <span class="star-hint" id="recommendation_ratingHint">Select 1–5 stars</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="feedback-section-block">
+              <div class="feedback-field">
+                <span class="feedback-label">Which feature did you like most? <span class="feedback-req">*</span></span>
+                <div class="feedback-feature-chips" id="feedbackFeatureGroup" role="radiogroup" aria-label="Most liked feature">
+                  <button type="button" class="feedback-chip-btn" data-feature="Vibe Truth Detector">Vibe Truth Detector</button>
+                  <button type="button" class="feedback-chip-btn" data-feature="Hidden Gems">Hidden Gems</button>
+                  <button type="button" class="feedback-chip-btn" data-feature="Vibe Rescue">Vibe Rescue</button>
+                  <button type="button" class="feedback-chip-btn" data-feature="Emotion × Occasion Intelligence">Emotion × Occasion Intelligence</button>
+                  <button type="button" class="feedback-chip-btn" data-feature="AI Chatbot">AI Chatbot</button>
+                  <button type="button" class="feedback-chip-btn" data-feature="Other">Other</button>
+                </div>
+              </div>
+
+              <div class="feedback-grid" style="margin-top:20px;">
+                <div class="feedback-field">
+                  <span class="feedback-label">Would you recommend VibeFinder to others? <span class="feedback-req">*</span></span>
+                  <div class="feedback-yesno-group" id="feedbackRecommendGroup" role="radiogroup" aria-label="Would you recommend VibeFinder to others?">
+                    <button type="button" class="feedback-choice-btn" data-recommend="true" aria-pressed="false">
+                      <span class="choice-icon" aria-hidden="true">👍</span>
+                      <span>Yes, Definitely</span>
+                    </button>
+                    <button type="button" class="feedback-choice-btn" data-recommend="false" aria-pressed="false">
+                      <span class="choice-icon" aria-hidden="true">👎</span>
+                      <span>Not Yet</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="feedback-field">
+                  <label for="feedbackNameInput" class="feedback-label">Your Name <span class="feedback-optional">(optional)</span></label>
+                  <input type="text" id="feedbackNameInput" class="feedback-input" maxlength="80" placeholder="Enter your name" />
+                </div>
+              </div>
+            </div>
+
+            <div class="feedback-section-block">
+              <div class="feedback-field">
+                <label for="feedbackCommentsInput" class="feedback-label">Suggestions or Comments <span class="feedback-optional">(optional)</span></label>
+                <textarea id="feedbackCommentsInput" class="feedback-textarea" rows="4" maxlength="1000" placeholder="Tell us what you loved or what we can improve..."></textarea>
+              </div>
+            </div>
+
+            <div class="feedback-error hidden" id="feedbackErrorMsg" role="alert"></div>
+
+            <div class="feedback-actions">
+              <button type="submit" class="btn feedback-submit-btn" id="feedbackSubmitBtn">Submit Feedback</button>
+              <a href="/admin/feedback" class="feedback-admin-link">Team Admin Dashboard →</a>
+            </div>
+          </form>
+
+          <div class="feedback-success hidden" id="feedbackSuccessState" aria-live="polite">
+            <div class="feedback-success-icon" aria-hidden="true">✓</div>
+            <h3>Thank you for helping us improve VibeFinder!</h3>
+            <p>Your feedback has been saved securely and will guide our upcoming improvements.</p>
+            <button type="button" class="btn btn-soft" id="feedbackAnotherBtn">Submit Another Response</button>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Footer -->
@@ -638,6 +751,7 @@
         <a href="#home">Home</a>
         <a href="#occasions">Occasions</a>
         <a href="#results">Explore</a>
+        <a href="#feedback">Feedback</a>
         <a href="#how-it-works">How It Works</a>
       </div>
     </div>
